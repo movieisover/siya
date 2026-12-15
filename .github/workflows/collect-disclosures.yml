@@ -10,7 +10,7 @@ on:
 jobs:
   collect-disclosures:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20  # 3영업일 수집 + DART 재시도 여유 (2026-12-16)
 
     steps:
       - name: 코드 체크아웃

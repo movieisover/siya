@@ -10,6 +10,7 @@ DART OpenAPI를 통해 공시 목록을 수집하여 Supabase에 저장
 import os
 import sys
 import time
+import socket
 import argparse
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
@@ -26,7 +27,28 @@ SUPABASE_SERVICE_KEY = os.getenv('SUPABASE_SERVICE_KEY')
 DART_API_KEY = os.getenv('DART_API_KEY')
 
 supabase = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
-dart = OpenDartReader(DART_API_KEY)
+# DART 무응답 대비: requests 기본 timeout=None → 소켓 기본 타임아웃으로 무한 대기 방지
+socket.setdefaulttimeout(30)
+
+RETRIES = 4          # 시도 횟수
+RETRY_WAIT = 20      # 초, 시도마다 배수 증가 (20·40·60)
+
+
+def with_retry(label, fn):
+    """DART 일시 장애(접속 타임아웃 등) 재시도. 마지막 실패는 예외를 그대로 올린다."""
+    for attempt in range(1, RETRIES + 1):
+        try:
+            return fn()
+        except Exception as e:
+            if attempt == RETRIES:
+                raise
+            wait = RETRY_WAIT * attempt
+            print(f"  ⚠️ {label} 실패 ({attempt}/{RETRIES}): {e.__class__.__name__} — {wait}초 후 재시도")
+            time.sleep(wait)
+
+
+# 2026-12-16: 초기화(corpCode.xml) 접속 타임아웃 1회로 수집 전체 실패 → 재시도 추가
+dart = with_retry('DART 초기화', lambda: OpenDartReader(DART_API_KEY))
 
 # DART 원문 링크 포맷
 DART_REPORT_URL = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo={}"
@@ -43,7 +65,7 @@ def get_stock_code_map():
     while True:
         res = supabase.table('stocks').select(
             'stock_code, stock_name'
-        ).range(offset, offset + 999).execute()
+        ).order('stock_code').range(offset, offset + 999).execute()  # 핵심규칙 13
         for r in res.data:
             mapping[r['stock_name']] = r['stock_code']
         if len(res.data) < 1000:
@@ -62,10 +84,10 @@ def collect_disclosures(target_date: str):
     stock_map = get_stock_code_map()
 
     try:
-        df = dart.list(start=target_date, end=target_date)
+        df = with_retry(f'공시 목록({target_date})', lambda: dart.list(start=target_date, end=target_date))
     except Exception as e:
         print(f"  ❌ DART API 오류: {e}")
-        return 0
+        return -1
 
     if df is None or (hasattr(df, 'empty') and df.empty):
         print(f"  ℹ️ {target_date} 공시 없음")
@@ -134,13 +156,15 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='DART 공시 수집')
     parser.add_argument('--date', type=str, default=None,
                         help='수집 날짜 (YYYY-MM-DD), 기본값: 오늘')
-    parser.add_argument('--days', type=int, default=1,
-                        help='오늘부터 며칠 전까지 수집 (기본: 1 = 오늘만)')
+    # 기본 3영업일: GitHub 예약 실행이 지연·누락돼도 다음 실행이 빠진 날을 메운다 (rcept_no upsert라 중복 없음)
+    parser.add_argument('--days', type=int, default=3,
+                        help='최근 N 영업일 수집 (기본: 3 = 오늘 포함 최근 3영업일)')
     parser.add_argument('--from-date', type=str, default=None,
                         help='시작일 (YYYY-MM-DD) — 이 날짜부터 오늘까지 일괄 수집')
     args = parser.parse_args()
 
     start_time = time.time()
+    failed = []
 
     if args.from_date:
         from_dt = datetime.strptime(args.from_date, '%Y-%m-%d')
@@ -157,13 +181,23 @@ if __name__ == '__main__':
     elif args.date:
         collect_disclosures(args.date)
     else:
-        for d in range(args.days):
-            target = datetime.today() - timedelta(days=d)
-            if target.weekday() >= 5:
-                continue
-            collect_disclosures(target.strftime('%Y-%m-%d'))
-            if d < args.days - 1:
+        # 최근 N 영업일(주말 제외). 월요일 실행도 직전 금·목요일까지 메운다.
+        targets, d = [], 0
+        while len(targets) < args.days:
+            t = datetime.today() - timedelta(days=d)
+            if t.weekday() < 5:
+                targets.append(t.strftime('%Y-%m-%d'))
+            d += 1
+        for i, day in enumerate(targets):
+            if collect_disclosures(day) < 0:
+                failed.append(day)
+            if i < len(targets) - 1:
                 time.sleep(1)
+        if failed:
+            print(f"\n  ❌ 수집 실패 날짜: {', '.join(failed)}")
 
     elapsed = time.time() - start_time
     print(f"\n  전체 소요: {elapsed:.1f}초")
+    # 실패한 날짜가 있으면 워크플로를 실패로 표시 (조용히 성공 처리되던 문제 방지)
+    if failed:
+        sys.exit(1)
