@@ -35,6 +35,7 @@ export interface RelayStatus { ws_connected: boolean; ws_stocks: number; rest_st
 export interface LiveMarket {
   indices?: Record<string, IndexSnap>;
   futures?: FuturesSnap;
+  usd?: FuturesSnap;            // KRX 미국달러선물 근월물 (5초)
   investors?: { kospi?: InvestorSnap; kosdaq?: InvestorSnap; futures?: InvestorSnap };
   program?: Record<string, ProgramSnap>;
   sectors?: { strong: RankItem[]; weak: RankItem[] };

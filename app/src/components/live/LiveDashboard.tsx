@@ -181,6 +181,7 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
   const alive = !!st && !st.stopped && now - new Date(st.heartbeat).getTime() < 90_000;
   const idx = market.indices || {};
   const fut = market.futures;
+  const usd = market.usd;
   const prog = market.program || {};
 
   const summary = useMemo(() => {
@@ -240,11 +241,22 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
           </div>
           <div className="live-card-foot">차익 포함 전체: {eok(prog['0001']?.total_net)} / {eok(prog['1001']?.total_net)}</div>
         </div>
-        <div className="live-card">
-          <div className="live-card-label">원/달러 <span className="live-badge">일간</span></div>
-          <div className="live-card-value">{fx ? fmt(fx.rate, 2) : '—'}</div>
-          <div className="live-card-foot">{fx ? `${fx.date} 매매기준율` : '환율 데이터 없음'}</div>
-        </div>
+        {usd?.price != null ? (
+          <div className="live-card" title="KRX 미국달러선물 최근월물. 현물환율과 스왑포인트만큼(수 원) 차이가 날 수 있습니다">
+            <div className="live-card-label">원/달러 <span className="live-badge">달러선물</span></div>
+            <div className={`live-card-value ${tone(usd.change_rate)}`}>{fmt(usd.price, 2)}</div>
+            <div className={`live-card-sub ${tone(usd.change_rate)}`}>
+              {usd.change == null ? '—' : `${usd.change > 0 ? '▲' : usd.change < 0 ? '▼' : ''}${fmt(Math.abs(usd.change), 2)}`} {rate(usd.change_rate)}
+            </div>
+            <div className="live-card-foot">근월물 5초 · 매매기준율 {fx ? `${fmt(fx.rate, 2)}(${fx.date.slice(5)})` : '—'}</div>
+          </div>
+        ) : (
+          <div className="live-card">
+            <div className="live-card-label">원/달러 <span className="live-badge">일간</span></div>
+            <div className="live-card-value">{fx ? fmt(fx.rate, 2) : '—'}</div>
+            <div className="live-card-foot">{fx ? `${fx.date} 매매기준율` : '환율 데이터 없음'}</div>
+          </div>
+        )}
         <div className="live-card muted" title="해외 선물 시세료(월 약 60만 원) 결정 후 연결">
           <div className="live-card-label">나스닥100 · WTI · 미 국채 10년</div>
           <div className="live-card-value dim">미연결</div>

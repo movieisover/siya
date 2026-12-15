@@ -109,3 +109,18 @@ def test_pick_front_futures():
         "2|B0166350|KR4B01663500|KOSPI200 C 202612 350.0|  |350|  |K2I|KOSPI200",
     ]
     assert P.pick_front_futures(lines) == "A0166000"
+
+
+def _com_row(kind, code, std, name, tail="0USD미국달러"):
+    return f"F{kind}{code:<9}{std:<12}{name:<32}" + "        " + tail
+
+
+def test_pick_usd_futures():
+    lines = [
+        _com_row("1", "175W1000", "KR4175W10003", "미국달러 F 202701"),
+        _com_row("1", "175W2000", "KR4175W20002", "미국달러 F 202702"),
+        _com_row("1", "175V9000", "KR4175V90004", "미국달러 F 202612"),
+        _com_row("4", "475V9W10", "KR4475V9W103", "미국달러 SP 2612-2701"),
+        _com_row("1", "176V9000", "KR4176V90002", "엔 F 202612", tail="0JPY엔"),
+    ]
+    assert P.pick_usd_futures(lines) == "175V9000"

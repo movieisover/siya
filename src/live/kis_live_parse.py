@@ -299,3 +299,32 @@ def pick_front_futures(lines):
         return digits[-6:] if digits else "999999"
     cands.sort(key=month_key)
     return cands[0][1]
+
+
+def pick_usd_futures(lines):
+    """상품선물 마스터(fo_com_code.mst, 고정폭·cp949) 줄 목록 → 미국달러선물 최근월물 단축코드.
+
+    KIS 공식 정제 코드(stocks_info/domestic_commodity_future_code.py)와 같은 위치로 자른다:
+    [2:11] 단축코드, [23:55] 한글종목명.
+    """
+    cands = []
+    for row in lines:
+        code = row[2:11].strip()
+        name = row[23:55].strip()
+        if not code or not name:
+            continue
+        up = name.upper()
+        toks = f" {up} "
+        if not ("미국달러" in name or "USD" in up):
+            continue
+        if " F " not in toks or " SP " in toks or "미니" in name or "MINI" in up:
+            continue
+        cands.append((name, code))
+    if not cands:
+        return None
+
+    def month_key(c):
+        digits = "".join(ch for ch in c[0] if ch.isdigit())
+        return digits[-6:] if digits else "999999"
+    cands.sort(key=month_key)
+    return cands[0][1]

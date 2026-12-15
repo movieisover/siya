@@ -5,7 +5,7 @@ KIS 실시간 시세는 해외 클라우드 IP에서 차단되므로(핵심규�
 
   KIS 웹소켓 ─┬─ H0STCNT0 종목 실시간 체결가 (사용자들이 고른 종목, 최대 39건)
              └─ H0UPPGM0 코스피·코스닥 프로그램매매 (2건)        ← 앱키당 등록 한도 41건
-  KIS REST  ── 지수·코스피200 선물·투자자별 순매수·업종/테마 강약·등락률 순위·한도 초과 종목
+  KIS REST  ── 지수·코스피200 선물·달러선물(원/달러)·투자자별 순매수·업종/테마 강약·등락률 순위·한도 초과 종목
         │
         ▼
   Supabase ─┬─ Broadcast 'siya:live' (1초마다 바뀐 값만) → 시야 화면 즉시 반영
@@ -16,7 +16,8 @@ KIS 실시간 시세는 해외 클라우드 IP에서 차단되므로(핵심규�
   python src/live/live_relay.py            # 장 시간(08:40~15:40)에만 동작, 끝나면 자동 종료
   python src/live/live_relay.py --force    # 장외 시간에도 강제 실행 (연결 점검용)
   python src/live/live_relay.py --no-write # DB·화면 전송 없이 수신 내용만 출력 (점검용)
-자동 실행: run_live.bat 을 Windows 작업 스케줄러에 평일 08:35 로 등록.
+자동 실행: Windows 작업 스케줄러 평일 08:35 — 창 없이(pythonw) 돌리려면
+  pythonw.exe src/live/live_relay.py --log-file logs/live_relay.log  (setup_live_task.ps1 이 등록)
 """
 
 import os
@@ -45,6 +46,7 @@ import kis_live_parse as P            # noqa: E402
 KST = timezone(timedelta(hours=9))
 WS_URL = "ws://ops.koreainvestment.com:21000/tryitout"
 FUTURES_MASTER_URL = "https://new.real.download.dws.co.kr/common/master/fo_idx_code_mts.mst.zip"
+COMMODITY_MASTER_URL = "https://new.real.download.dws.co.kr/common/master/fo_com_code.mst.zip"
 TOPIC = "siya:live"
 
 WS_LIMIT = 41                  # KIS 웹소켓 등록 한도 (앱키당)
@@ -224,10 +226,12 @@ def rest_multprice(codes):
 
 
 class RestWorker(threading.Thread):
-    def __init__(self, sink, futures_code):
+    def __init__(self, sink, futures_code, usd_code=None):
         super().__init__(daemon=True)
         self.sink = sink
         self.fut = futures_code
+        self.usd = usd_code
+        self.usd_div = None          # 상품선물 시장구분 코드 (CF 우선, 안 되면 F) — 첫 성공 값을 기억
         self.stop = threading.Event()
         self.themes = {}
         self.theme_quotes = {}
@@ -274,6 +278,21 @@ class RestWorker(threading.Thread):
                                 {"FID_COND_MRKT_DIV_CODE": "F", "FID_INPUT_ISCD": self.fut})
             if d and d.get("output1"):
                 S.put_market("futures", P.futures_from_rest(self.fut, d["output1"]))
+
+        # 원/달러: KRX 미국달러선물 근월물 (5초) — 현물환율 실시간은 무료 경로가 없어 선물로 대신한다
+        if self.usd and self.due("usd", 5):
+            for div in ([self.usd_div] if self.usd_div else ["CF", "F"]):
+                d = kis_api.kis_get("/uapi/domestic-futureoption/v1/quotations/inquire-price", "FHMIF10000000",
+                                    {"FID_COND_MRKT_DIV_CODE": div, "FID_INPUT_ISCD": self.usd})
+                if d and d.get("output1") and P.num(d["output1"].get("futs_prpr")):
+                    if not self.usd_div:
+                        self.usd_div = div
+                        log(f"달러선물 조회 시장구분 = {div}")
+                    S.put_market("usd", P.futures_from_rest(self.usd, d["output1"]))
+                    break
+            else:
+                if not self.usd_div and self.due("usd_warn", 600):
+                    log("⚠️ 달러선물 시세 조회 실패 — 화면은 일간 매매기준율로 표시")
 
         # 투자자별 순매수 (30초): 코스피·코스닥·선물
         if self.due("investor", 30):
@@ -469,6 +488,24 @@ def find_futures_code():
         return None
 
 
+def find_usd_futures_code():
+    override = os.getenv("LIVE_USD_FUTURES_CODE")
+    if override:
+        return override
+    try:
+        r = requests.get(COMMODITY_MASTER_URL, timeout=(5, 30))
+        r.raise_for_status()
+        z = zipfile.ZipFile(io.BytesIO(r.content))
+        text = z.read(z.namelist()[0]).decode("cp949", errors="replace")
+        code = P.pick_usd_futures(text.splitlines())
+        log(f"미국달러선물 최근월물: {code}")
+        return code
+    except Exception as e:
+        log(f"⚠️ 달러선물 종목코드 확인 실패({e.__class__.__name__}) — 원/달러는 일간 값으로 표시. "
+            f".env 에 LIVE_USD_FUTURES_CODE=코드 로 지정 가능")
+        return None
+
+
 def status_payload(ws):
     lag = sorted(S.lags)[len(S.lags) // 2] if S.lags else None
     return {
@@ -495,7 +532,7 @@ async def main_async(args):
     ws.desired(codes)
     log(f"실시간 종목 합계 {len(codes)}개 → 웹소켓 {len(S.ws_codes)} / REST {len(S.rest_codes)}")
 
-    rest = RestWorker(sink, find_futures_code())
+    rest = RestWorker(sink, find_futures_code(), find_usd_futures_code())
     rest.start()
     ws_task = asyncio.create_task(ws.run(stop))
 
@@ -549,7 +586,13 @@ def main():
     ap = argparse.ArgumentParser(description="시야 실시간 대시보드 중계")
     ap.add_argument("--force", action="store_true", help="장외 시간에도 실행")
     ap.add_argument("--no-write", action="store_true", help="DB·브로드캐스트 없이 수신만 출력")
+    ap.add_argument("--log-file", help="출력을 이 파일에 덧붙임 (창 없이 pythonw 로 실행할 때)")
     args = ap.parse_args()
+
+    if args.log_file:
+        os.makedirs(os.path.dirname(os.path.abspath(args.log_file)), exist_ok=True)
+        f = open(args.log_file, "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = f
 
     if not kis_api.APP_KEY or not os.getenv("SUPABASE_URL"):
         sys.exit("❌ .env 에 KIS_APP_KEY / SUPABASE_URL 등이 없습니다.")
