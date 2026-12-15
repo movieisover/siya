@@ -11,6 +11,7 @@ import SplashModal from './components/common/SplashModal';
 import LiveDashboard from './components/live/LiveDashboard';
 import { useWatchlist } from './hooks/useWatchlist';
 import { useUserThemes } from './hooks/useUserThemes';
+import { useLiveAccess } from './hooks/useLiveAccess';
 import type { ScreenerFilters } from './types/stock';
 import './App.css';
 
@@ -44,6 +45,12 @@ function AppContent() {
   }, []);
   const watchlist = useWatchlist();
   const userThemes = useUserThemes(user?.id ?? null);
+  const liveAllowed = useLiveAccess();
+
+  // 허용 회원이 아니면 실시간 탭으로 들어가지 않게
+  useEffect(() => {
+    if (mode === 'live' && !liveAllowed) setMode('theme');
+  }, [mode, liveAllowed]);
 
   // 최초 접속 시 기본 테마 복사
   useEffect(() => {
@@ -92,8 +99,9 @@ function AppContent() {
         onStockSelect={setSelectedStockCode}
         watchlistCount={watchlist.items.length}
         onHelpOpen={() => setShowHelp(true)}
+        liveAllowed={liveAllowed}
       />
-      {mode === 'live' ? (
+      {mode === 'live' && liveAllowed ? (
         <div className="app-body">
           <LiveDashboard onStockSelect={setSelectedStockCode} selectedCode={selectedStockCode} />
           {selectedStockCode && (

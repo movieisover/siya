@@ -291,3 +291,11 @@ CREATE TABLE live_market (                        -- 시장 지표 묶음 (jsonb
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 -- RLS: live_quotes·live_market 은 authenticated 읽기만. realtime.messages: topic 'siya:live' 수신은 authenticated.
+
+-- 실시간·장중 시세 허용 회원 (2026-12-16, 동철님 지정 7명) — 이 목록에 있는 계정만 live_* 읽기·실시간 종목 추가·브로드캐스트 수신
+CREATE TABLE live_members (
+    email     TEXT PRIMARY KEY,
+    note      TEXT,
+    added_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);  -- RLS 켜고 정책 없음(클라이언트 직접 조회 불가). 판정은 public.is_live_member() (security definer, auth.uid() ↔ auth.users.email)
+-- 회원 추가: insert into live_members(email, note) values ('x@y.com', '사내');  삭제: delete from live_members where email = '...';

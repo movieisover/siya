@@ -9,6 +9,7 @@ interface HeaderProps {
   onStockSelect: (code: string) => void;
   watchlistCount: number;
   onHelpOpen: () => void;
+  liveAllowed?: boolean;
 }
 
 function formatDataDate(dateStr: string): string {
@@ -24,7 +25,7 @@ interface SearchResult {
   market: string;
 }
 
-export default function Header({ mode, onModeChange, onStockSelect, watchlistCount, onHelpOpen }: HeaderProps) {
+export default function Header({ mode, onModeChange, onStockSelect, watchlistCount, onHelpOpen, liveAllowed = false }: HeaderProps) {
   const { user, signOut } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -156,12 +157,14 @@ export default function Header({ mode, onModeChange, onStockSelect, watchlistCou
         >
           관심종목{watchlistCount > 0 ? ` (${watchlistCount})` : ''}
         </button>
-        <button
-          className={`mode-tab ${mode === 'live' ? 'active' : ''}`}
-          onClick={() => onModeChange('live')}
-        >
-          <span className="mode-tab-live-dot" />실시간
-        </button>
+        {liveAllowed && (
+          <button
+            className={`mode-tab ${mode === 'live' ? 'active' : ''}`}
+            onClick={() => onModeChange('live')}
+          >
+            <span className="mode-tab-live-dot" />실시간
+          </button>
+        )}
       </div>
 
       <div className="search-box" ref={searchRef}>

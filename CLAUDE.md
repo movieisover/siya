@@ -41,7 +41,7 @@
 ## 데이터 파이프라인
 - **매일 16:00** `daily-update.yml` → `daily_update.py` 6단계: ①시세(KIS 일봉) ②PER/PBR 재계산 ②b 우선주 재무 복사 ③RSI/MACD ④수급(KIS) ⑤~~환율~~(제거 — 핵심규칙 9) ⑥종목상태(KIS). 전종목 순차 호출이라 ~3h20m, `timeout-minutes: 330`.
 - **공시** `collect-disclosures.yml` 평일 4회 → `collect_disclosures.py`(최근 3영업일 재수집·DART 재시도).
-- **실시간 대시보드(장중)** 집 PC 작업 스케줄러(`setup_live_task.ps1`, 창 없음) → `src/live/live_relay.py`: KIS 웹소켓(종목 39 + 프로그램매매 2 = 한도 41) + REST(달러선물 5초 포함) → Supabase Broadcast `siya:live` + `live_quotes`/`live_market`. 화면 = 헤더 '실시간' 탭. 사내(로그인 사용자) 전용 — 외부 공개는 코스콤 계약 필요.
+- **실시간 대시보드(장중)** 집 PC 작업 스케줄러(`setup_live_task.ps1`, 창 없음) → `src/live/live_relay.py`: KIS 웹소켓(종목 39 + 프로그램매매 2 = 한도 41) + REST(달러선물 5초 포함) → Supabase Broadcast `siya:live` + `live_quotes`/`live_market`. 화면 = 헤더 '실시간' 탭. **허용 회원(`live_members`, 7명)만** — `is_live_member()`로 DB가 막음. 외부 공개는 코스콤 계약 필요.
 - **배당** `collect-dividends.yml` 주1회 → `collect_dividend_schedule.py`(+`collect_dividends_kis.py`).
 - **환율** 로컬 `run_fx.bat`(Windows 작업 스케줄러) → `collect_fx.py`. (GitHub 아님 — 핵심규칙 9)
 - **재무(수동·시즌별)**: `collect_financials.py`(연간 FY) · `collect_quarterly.py`(분기 누적) · `compute_ttm.py`(TTM) · `backfill_settle_month.py`(결산월). 공용 추출 `financials_common.py`.
@@ -49,7 +49,7 @@
 - ⚠️ daily_update는 매일 자동 실행 → **수집 로직 변경은 반드시 git push**해야 다음 실행에 반영된다.
 
 ## DB 주요 테이블 (Supabase)
-`stocks`(종목 마스터·sector·settle_month) · `price_daily`(일봉 3년) · `valuation`(PER/PBR/EPS/BPS/배당, eps_basis) · `financials`(연간FY+분기 재무, 지배주주·확장6컬럼) · `ttm_earnings`(TTM 이익) · `investor_trading`(기관/외국인 수급) · `technical`(RSI/MACD) · `fx_daily`(원/달러) · `stock_status`(관리종목·거래정지 스냅샷) · `dividend_schedule` · `disclosures` · `themes`/`stock_themes`/`user_themes`/`user_stock_themes` · `watchlist` · `users` · `kis_tokens` · 실시간 `live_watchlist`(사용자별 ≤39)·`live_quotes`·`live_market`.
+`stocks`(종목 마스터·sector·settle_month) · `price_daily`(일봉 3년) · `valuation`(PER/PBR/EPS/BPS/배당, eps_basis) · `financials`(연간FY+분기 재무, 지배주주·확장6컬럼) · `ttm_earnings`(TTM 이익) · `investor_trading`(기관/외국인 수급) · `technical`(RSI/MACD) · `fx_daily`(원/달러) · `stock_status`(관리종목·거래정지 스냅샷) · `dividend_schedule` · `disclosures` · `themes`/`stock_themes`/`user_themes`/`user_stock_themes` · `watchlist` · `users` · `kis_tokens` · 실시간 `live_watchlist`(사용자별 ≤39)·`live_quotes`·`live_market`·`live_members`(허용 회원).
 
 ## 코드 구조 (프론트 `app/src`)
 - `lib/`: supabase · scoring(점수 계산) · ai(Claude 호출). `types/`: database · stock.
