@@ -57,14 +57,14 @@ STOCK_WS_SLOTS = WS_LIMIT - len(PROGRAM_INDEXES)   # = 39 → 사용자별 상�
 OPEN_AT = (8, 40)              # 장 시작 전 준비
 CLOSE_AT = (15, 40)            # 장 마감(15:30) + 동시호가 반영 여유
 
-# REST 호출 간격(초). KIS 실전 한도는 초당 약 20건 — 장 마감 후 수집(daily_update, 0.4초)과 겹쳐도 여유 있게 4건/초.
-REST_INTERVAL = float(os.getenv("LIVE_REST_INTERVAL", "0.25"))
+# REST 호출 간격(초). KIS 실전 한도는 초당 약 20건 — daily_update(0.4초)와 겹쳐도 합계 초당 10건 안쪽.
+REST_INTERVAL = float(os.getenv("LIVE_REST_INTERVAL", "0.12"))   # 12-16 실측: 0.25초에서 한 바퀴 69초(응답 지연 포함) → 0.12초
 SWEEP = os.getenv("LIVE_SWEEP", "1") != "0"      # 전 종목 장중 순회 (테마·스크리너 장중 시세용)
 
 BROADCAST_EVERY = 1.0          # 초
 DB_EVERY = 5.0
 WATCHLIST_EVERY = 30.0
-VERSION = "2026-12-16b"
+VERSION = "2026-12-16c"
 
 
 def now_kst():
@@ -346,7 +346,7 @@ class RestWorker(threading.Thread):
                     if not self.usd_div:
                         self.usd_div = div
                         log(f"달러선물 조회 시장구분 = {div}")
-                    S.put_market("usd", P.futures_from_rest(self.usd, d["output1"]))
+                    S.put_market("usd", P.futures_from_rest(self.usd, d["output1"], value_div=1_000_000))
                     break
             else:
                 if not self.usd_div and self.due("usd_warn", 600):

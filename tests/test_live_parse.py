@@ -123,3 +123,15 @@ def test_pick_usd_futures():
         _com_row("1", "176V9000", "KR4176V90002", "엔 F 202612", tail="0JPY엔"),
     ]
     assert P.pick_usd_futures(lines) == "175V9000"
+
+
+def test_sector_filter_and_futures_units():
+    rows = [{"bstp_cls_code": c, "hts_kor_isnm": n, "bstp_nmix_prdy_ctrt": r, "prdy_vrss_sign": "2"} for c, n, r in [
+        ("6832", "Nikkei 225 Futures Leveraged Index", "3.05"), ("0503", "VKOSPI", "5.0"), ("2283", "코스피 200 기후변화지수", "1.0"),
+        ("0002", "대형주", "0.9"), ("0013", "전기전자", "1.2"), ("1012", "IT부품", "0.7")]]
+    strong, _ = P.sectors_from_rest("코스피", rows, top=5)
+    assert [x["name"] for x in strong] == ["전기전자", "IT부품"]
+    f = P.futures_from_rest("A01703", {"futs_prpr": "744.15", "acml_tr_pbmn": "115080588"})
+    assert f["trade_value"] == 115080.6          # 천원 → 백만원 (화면 1,151억)
+    u = P.futures_from_rest("A75612", {"futs_prpr": "1340.6", "acml_tr_pbmn": "31926683000"}, value_div=1_000_000)
+    assert u["trade_value"] == 31926.7          # 원 → 백만원

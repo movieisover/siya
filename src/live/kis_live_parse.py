@@ -196,8 +196,13 @@ def index_from_rest(code, o):
     }
 
 
-def futures_from_rest(code, o):
-    """선물옵션 시세 FHMIF10000000 output1 → 코스피200 선물 요약"""
+def futures_from_rest(code, o, value_div=1000):
+    """선물옵션 시세 FHMIF10000000 output1 → 선물 요약
+
+    누적 거래대금 단위가 상품마다 달라 백만원으로 맞춘다 (2026-12-16 실측):
+      코스피200 선물 = 천원 (619계약 × 744.15 × 25만 ≈ 1,150억 → 115,080,588) → value_div=1000
+      미국달러 선물  = 원   (2,383계약 × $1만 × 1,340 ≈ 319억 → 31,926,683,000) → value_div=1_000_000
+    """
     return {
         "code": code,
         "name": (o.get("hts_kor_isnm") or "").strip() or code,
@@ -205,7 +210,7 @@ def futures_from_rest(code, o):
         "change": signed(o.get("futs_prdy_vrss"), o.get("prdy_vrss_sign")),
         "change_rate": num(o.get("futs_prdy_ctrt")),
         "volume": num(o.get("acml_vol")),                     # 계약 건수
-        "trade_value": num(o.get("acml_tr_pbmn")),            # 계약 금액(백만원)
+        "trade_value": (lambda v: None if v is None else round(v / value_div, 1))(num(o.get("acml_tr_pbmn"))),  # 백만원
         "open_interest": num(o.get("hts_otst_stpl_qty")),
         "oi_change": num(o.get("otst_stpl_qty_icdc")),
         "basis": num(o.get("mrkt_basis") or o.get("basis")),
@@ -227,13 +232,22 @@ def investor_from_rest(rows):
     }
 
 
+def is_sector_code(code):
+    """업종지수만 남긴다 (2026-12-16 실측: 목록에 VKOSPI·테마지수·해외 ETN 기초지수까지 섞여 옴)
+    코스피 0005~0099, 코스닥 1005~1099. 종합(0001/1001)·대형/중형/소형(0002~0004/1002~1004) 제외."""
+    if not (code.isdigit() and len(code) == 4):
+        return False
+    n = int(code)
+    return 5 <= n <= 99 or 1005 <= n <= 1099
+
+
 def sectors_from_rest(market, rows, top=5):
-    """업종별 전체시세 FHPUP02140000 output2 → 강세·약세 업종 (종합지수 제외)"""
+    """업종별 전체시세 FHPUP02140000 output2 → 강세·약세 업종"""
     items = []
     for r in rows or []:
         code = (r.get("bstp_cls_code") or "").strip()
         rate = num(r.get("bstp_nmix_prdy_ctrt"))
-        if not code or rate is None or code in ("0001", "1001"):
+        if rate is None or not is_sector_code(code):
             continue
         rate = -abs(rate) if str(r.get("prdy_vrss_sign")) in ("4", "5") else rate
         items.append({"market": market, "code": code,
