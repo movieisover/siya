@@ -30,7 +30,7 @@ export interface FuturesSnap { code: string; name: string; price: number | null;
 export interface InvestorSnap { foreign: number | null; institution: number | null; individual: number | null; }
 export interface ProgramSnap { index: string; time: string; arbt_net: number | null; nabt_net: number | null; total_net: number | null; }
 export interface RankItem { code?: string; name: string; change_rate?: number; avg_rate?: number; market?: string; up?: number; count?: number; price?: number | null; }
-export interface RelayStatus { ws_connected: boolean; ws_stocks: number; rest_stocks: number; rejected: string[]; lag_sec: number | null; last_tick: string | null; errors: number; heartbeat: string; stopped?: boolean; session_end?: string; }
+export interface RelayStatus { ws_connected: boolean; ws_stocks: number; rest_stocks: number; rejected: string[]; lag_sec: number | null; last_tick: string | null; errors: number; heartbeat: string; sweep_sec?: number | null; stopped?: boolean; session_end?: string; }
 
 export interface LiveMarket {
   indices?: Record<string, IndexSnap>;

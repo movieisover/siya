@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { useFxSensitivity, type FxSensitivityData } from '../../hooks/useFxSensitivity';
 import type { FxSensitivity } from '../../lib/fxStats';
 import FxScatterChart from '../stock-detail/FxScatterChart';
+import { useIntradayQuotes, intradayLabel } from '../../hooks/useIntradayQuotes';
 
 interface RightPanelProps {
   stockCode: string | null;
@@ -28,6 +29,8 @@ export default function RightPanel({ stockCode, mode, selectedThemeId, isWatched
   const { data, loading } = useStockDetail(stockCode, mode, selectedThemeId);
   const { data: investorData } = useInvestorData(stockCode);
   const { data: fxData } = useFxSensitivity(stockCode);
+  const { quotes: liveQuotes } = useIntradayQuotes(stockCode ? [stockCode] : []);
+  const liveQ = stockCode ? liveQuotes[stockCode] : undefined;
   const [activeTab, setActiveTab] = useState<'detail' | 'ai' | 'disclosure'>('detail');
   const [memoInput, setMemoInput] = useState('');
   const [memoEditing, setMemoEditing] = useState(false);
@@ -107,10 +110,10 @@ export default function RightPanel({ stockCode, mode, selectedThemeId, isWatched
             {price?.close && (
               <>
                 <div className="detail-price-row">
-                  <span className="detail-price">{price.close.toLocaleString()}원</span>
-                  {price.change_pct !== null && price.change_pct !== undefined && (
-                    <span className={`detail-change ${price.change_pct >= 0 ? 'change-up' : 'change-down'}`}>
-                      {price.change_pct >= 0 ? '+' : ''}{price.change_pct.toFixed(2)}%
+                  <span className="detail-price">{(liveQ?.price ?? price.close).toLocaleString()}원</span>
+                  {(liveQ?.change_rate ?? price.change_pct) !== null && (liveQ?.change_rate ?? price.change_pct) !== undefined && (
+                    <span className={`detail-change ${(liveQ?.change_rate ?? price.change_pct)! >= 0 ? 'change-up' : 'change-down'}`}>
+                      {(liveQ?.change_rate ?? price.change_pct)! >= 0 ? '+' : ''}{(liveQ?.change_rate ?? price.change_pct)!.toFixed(2)}%
                     </span>
                   )}
                   {onChartOpen && (
@@ -120,7 +123,11 @@ export default function RightPanel({ stockCode, mode, selectedThemeId, isWatched
                   )}
                 </div>
                 <div className="detail-data-date">
-                  {formatTradeDate(price.trade_date)} 기준
+                  {liveQ ? (
+                    <span className="intraday-tag" style={{ marginLeft: 0 }}>● {intradayLabel(liveQ.updated_at)} · 재무·점수는 {formatTradeDate(price.trade_date)} 기준</span>
+                  ) : (
+                    <>{formatTradeDate(price.trade_date)} 기준</>
+                  )}
                 </div>
               </>
             )}

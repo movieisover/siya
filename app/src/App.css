@@ -3035,3 +3035,13 @@
   background: var(--color-surface-hover);
   color: var(--color-text);
 }
+
+/* 장중 시세 표시 (허용 회원) */
+.intraday-tag {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-green);
+  vertical-align: middle;
+}
+.col-intraday { color: var(--color-green); }

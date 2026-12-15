@@ -9,6 +9,7 @@ import { supabase } from '../../lib/supabase';
 import CandleChart from '../stock-detail/CandleChart';
 import SupplyChart from '../stock-detail/SupplyChart';
 import { EpsBasisBadge } from '../common/EpsBasisBadge';
+import { useIntradayQuotes, applyIntraday, intradayLabel } from '../../hooks/useIntradayQuotes';
 
 interface CenterPanelProps {
   mode: AppMode;
@@ -29,7 +30,11 @@ export default function CenterPanel({ mode, selectedThemeId, selectedStockCode, 
   const { stocks: screenerStocks, loading: screenerLoading, totalCount } = useScreenerStocks(mode === 'screener' ? screenerFilters : null);
   const { stocks: watchStocks, loading: watchLoading } = useWatchlistStocks(mode === 'watchlist' ? watchlistCodes : []);
 
-  const stocks = mode === 'theme' ? themeStocks : mode === 'screener' ? screenerStocks : watchStocks;
+  const baseStocks = mode === 'theme' ? themeStocks : mode === 'screener' ? screenerStocks : watchStocks;
+  // 장중 시세 (허용 회원만, 오늘 갱신분만) — 가격·등락률·PER·PBR·배당을 덧입힌다. 점수·필터는 종가 기준.
+  const { quotes: intraday, latest: intradayLatest } = useIntradayQuotes(baseStocks.map((s) => s.stock_code));
+  const stocks = applyIntraday(baseStocks, intraday);
+  const intradayTag = intradayLabel(intradayLatest);
   const loading = mode === 'theme' ? themeLoading : mode === 'screener' ? screenerLoading : watchLoading;
 
   const [sortKey, setSortKey] = useState<SortKey>('total_score');
@@ -162,7 +167,14 @@ export default function CenterPanel({ mode, selectedThemeId, selectedStockCode, 
         </div>
       )}
 
-      <div className="section-title">{title}</div>
+      <div className="section-title">
+        {title}
+        {intradayTag && (
+          <span className="intraday-tag" title="가격·등락률·PER·PBR·배당은 장중 값(약 30~40초 간격). 점수와 필터는 종가 기준입니다.">
+            ● {intradayTag}
+          </span>
+        )}
+      </div>
 
       {/* 편집 모드: 종목 추가 검색 */}
       {editMode && mode === 'theme' && selectedThemeId && (
@@ -234,7 +246,7 @@ export default function CenterPanel({ mode, selectedThemeId, selectedStockCode, 
                 <SortHeader label="배당" sortKey="div_yield" current={sortKey} dir={sortDir} onClick={handleSort} className="col-metric" />
               </>
             )}
-            <SortHeader label="현재가" sortKey="close" current={sortKey} dir={sortDir} onClick={handleSort} className="col-price" />
+            <SortHeader label={intradayTag ? '현재가 ●' : '현재가'} sortKey="close" current={sortKey} dir={sortDir} onClick={handleSort} className={`col-price${intradayTag ? ' col-intraday' : ''}`} />
             <SortHeader label="등락률" sortKey="change_pct" current={sortKey} dir={sortDir} onClick={handleSort} className="col-change" />
           </div>
 

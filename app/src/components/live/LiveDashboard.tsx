@@ -216,6 +216,7 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
             <span className="dim">체결 지연 {st.lag_sec == null ? '—' : `${st.lag_sec.toFixed(1)}초`}</span>
             <span className="dim">실시간 {st.ws_stocks}종목{st.rest_stocks > 0 ? ` · 조회 ${st.rest_stocks}종목` : ''}</span>
             <span className="dim">마지막 체결 {ago(st.last_tick, now) ?? '—'}</span>
+            {st.sweep_sec != null && <span className="dim">전 종목 {Math.round(st.sweep_sec)}초 주기</span>}
           </>
         )}
         {!channelOk && <span className="dim">· 15초 간격 갱신 모드</span>}

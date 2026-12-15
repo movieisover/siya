@@ -5,7 +5,8 @@ KIS 실시간 시세는 해외 클라우드 IP에서 차단되므로(핵심규�
 
   KIS 웹소켓 ─┬─ H0STCNT0 종목 실시간 체결가 (사용자들이 고른 종목, 최대 39건)
              └─ H0UPPGM0 코스피·코스닥 프로그램매매 (2건)        ← 앱키당 등록 한도 41건
-  KIS REST  ── 지수·코스피200 선물·달러선물(원/달러)·투자자별 순매수·업종/테마 강약·등락률 순위·한도 초과 종목
+  KIS REST  ── 전 종목 장중 순회(30종목/콜, 약 30~40초 한 바퀴 → 테마·스크리너·관심종목 장중 시세)
+            ── 지수·코스피200 선물·달러선물(원/달러)·투자자별 순매수·업종/테마 강약·등락률 순위·한도 초과 종목
         │
         ▼
   Supabase ─┬─ Broadcast 'siya:live' (1초마다 바뀐 값만) → 시야 화면 즉시 반영
@@ -56,10 +57,14 @@ STOCK_WS_SLOTS = WS_LIMIT - len(PROGRAM_INDEXES)   # = 39 → 사용자별 상�
 OPEN_AT = (8, 40)              # 장 시작 전 준비
 CLOSE_AT = (15, 40)            # 장 마감(15:30) + 동시호가 반영 여유
 
+# REST 호출 간격(초). KIS 실전 한도는 초당 약 20건 — 장 마감 후 수집(daily_update, 0.4초)과 겹쳐도 여유 있게 4건/초.
+REST_INTERVAL = float(os.getenv("LIVE_REST_INTERVAL", "0.25"))
+SWEEP = os.getenv("LIVE_SWEEP", "1") != "0"      # 전 종목 장중 순회 (테마·스크리너 장중 시세용)
+
 BROADCAST_EVERY = 1.0          # 초
 DB_EVERY = 5.0
 WATCHLIST_EVERY = 30.0
-VERSION = "2026-12-16"
+VERSION = "2026-12-16b"
 
 
 def now_kst():
@@ -96,6 +101,8 @@ class State:
         self.lags = []                   # 최근 체결 지연(초)
         self.last_tick = None
         self.errors = 0
+        self.sweep_sec = None
+        self.sweep_rounds = 0
         self.started_at = now_kst().isoformat()
 
     def put_quote(self, row):
@@ -111,6 +118,20 @@ class State:
             self.quotes[code] = row
             self.dirty_bc.add(code)
             self.dirty_db.add(code)
+
+    def put_sweep(self, rows):
+        """전 종목 순회 결과 — DB 스냅샷에만 쓴다(브로드캐스트 안 함). 웹소켓·초과 조회 종목은 건너뛴다."""
+        ts = datetime.now(timezone.utc).isoformat()
+        with self.lock:
+            live = set(self.ws_codes) | set(self.rest_codes)
+            for row in rows:
+                code = row.get("stock_code")
+                if not code or row.get("price") is None or code in live:
+                    continue
+                row["updated_at"] = ts
+                row["source"] = "swp"
+                self.quotes[code] = row
+                self.dirty_db.add(code)
 
     def put_market(self, key, data):
         with self.lock:
@@ -160,8 +181,8 @@ class Sink:
         if not self.write:
             return
         try:
-            if quotes:
-                self.sb.table("live_quotes").upsert(quotes, on_conflict="stock_code").execute()
+            for i in range(0, len(quotes), 500):
+                self.sb.table("live_quotes").upsert(quotes[i:i + 500], on_conflict="stock_code").execute()
             if market:
                 ts = datetime.now(timezone.utc).isoformat()
                 rows = [{"key": k, "data": v, "updated_at": ts} for k, v in market.items()]
@@ -186,6 +207,18 @@ class Sink:
             cnt, first = score.get(c, (0, r["added_at"]))
             score[c] = (cnt + 1, min(first, r["added_at"]))
         return [c for c, _ in sorted(score.items(), key=lambda kv: (-kv[1][0], kv[1][1], kv[0]))]
+
+    def load_all_codes(self):
+        """전 종목(상장 중) 코드 — 규칙 13: PK 정렬"""
+        codes, off = [], 0
+        while True:
+            res = (self.sb.table("stocks").select("stock_code").eq("is_active", True)
+                   .order("stock_code").range(off, off + 999).execute())
+            codes += [r["stock_code"] for r in res.data]
+            if len(res.data) < 1000:
+                break
+            off += 1000
+        return codes
 
     def load_themes(self):
         """기본 테마 → 종목 매핑 (테마 강약 계산용)"""
@@ -236,6 +269,11 @@ class RestWorker(threading.Thread):
         self.themes = {}
         self.theme_quotes = {}
         self.next = {}
+        self.all_codes = []
+        self.sweep_pos = 0
+        self.sweep_started = None
+        self.sweep_sec = None           # 직전 한 바퀴 소요(초)
+        self.sweep_rounds = 0
 
     def due(self, name, every):
         t = time.time()
@@ -248,12 +286,32 @@ class RestWorker(threading.Thread):
         while not self.stop.is_set():
             try:
                 self.tick()
+                if SWEEP:
+                    self.sweep_step()
             except Exception as e:
                 S.errors += 1
                 log(f"⚠️ REST 오류: {e.__class__.__name__}: {e}")
                 traceback.print_exc()
                 time.sleep(3)
-            time.sleep(0.2)
+            time.sleep(0.02 if SWEEP else 0.2)
+
+    def sweep_step(self):
+        """전 종목을 30종목씩 순회 (한 번에 1회 호출 — 예약 작업 사이사이에 끼워 넣는다)"""
+        if not self.all_codes or self.due("codes_reload", 3600):
+            self.all_codes = self.sink.load_all_codes()
+            log(f"전 종목 순회 대상 {len(self.all_codes)}개")
+        if not self.all_codes:
+            return
+        if self.sweep_pos == 0:
+            self.sweep_started = time.time()
+        chunk = self.all_codes[self.sweep_pos:self.sweep_pos + 30]
+        S.put_sweep(rest_multprice(chunk))
+        self.sweep_pos += 30
+        if self.sweep_pos >= len(self.all_codes):
+            self.sweep_pos = 0
+            self.sweep_rounds += 1
+            self.sweep_sec = round(time.time() - self.sweep_started, 1)
+            S.sweep_sec, S.sweep_rounds = self.sweep_sec, self.sweep_rounds
 
     def tick(self):
         # 지수 (5초)
@@ -338,13 +396,14 @@ class RestWorker(threading.Thread):
                 S.put_market("movers", res)
 
         # 테마 강약 (60초): 시야 기본 테마 종목 시세 → 테마 평균 등락률
-        if self.due("themes", 60):
+        if (not SWEEP or self.sweep_rounds > 0) and self.due("themes", 60):   # 첫 순회가 끝난 뒤부터
             if not self.themes or self.due("theme_reload", 600):
                 self.themes = self.sink.load_themes()
-            codes = sorted({c for v in self.themes.values() for c in v})
-            for q in rest_multprice(codes):
-                self.theme_quotes[q["stock_code"]] = q
-            with S.lock:   # 웹소켓 종목은 최신 체결가로 덮는다
+            if not SWEEP:   # 전 종목 순회를 끈 경우에만 테마 종목을 따로 조회
+                codes = sorted({c for v in self.themes.values() for c in v})
+                for q in rest_multprice(codes):
+                    self.theme_quotes[q["stock_code"]] = q
+            with S.lock:   # 순회·웹소켓 값 중 최신으로 덮는다
                 for c, q in S.quotes.items():
                     self.theme_quotes[c] = q
             strong, weak = P.theme_strength(self.themes, self.theme_quotes)
@@ -516,6 +575,8 @@ def status_payload(ws):
         "lag_sec": lag,                      # 체결시각 → 수신 지연(중앙값, 초)
         "last_tick": S.last_tick,
         "errors": S.errors,
+        "sweep_sec": S.sweep_sec,            # 전 종목 한 바퀴(초)
+        "sweep_rounds": S.sweep_rounds,
         "started_at": S.started_at,
         "heartbeat": now_kst().isoformat(),
         "session_end": f"{CLOSE_AT[0]:02d}:{CLOSE_AT[1]:02d}",
@@ -606,7 +667,8 @@ def main():
             log(f"장 시작 대기 중… ({OPEN_AT[0]:02d}:{OPEN_AT[1]:02d} 시작)")
             time.sleep(30)
 
-    log(f"시야 실시간 중계 시작 (v{VERSION})")
+    kis_api._MIN_INTERVAL = REST_INTERVAL     # 이 프로세스의 REST 호출 간격
+    log(f"시야 실시간 중계 시작 (v{VERSION}) — REST {1 / REST_INTERVAL:.1f}건/초, 전 종목 순회 {'켜짐' if SWEEP else '꺼짐'}")
     asyncio.run(main_async(args))
 
 
