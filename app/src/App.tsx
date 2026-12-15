@@ -8,12 +8,13 @@ import CenterPanel from './components/layout/CenterPanel';
 import RightPanel from './components/layout/RightPanel';
 import HelpPage from './components/common/HelpPage';
 import SplashModal from './components/common/SplashModal';
+import LiveDashboard from './components/live/LiveDashboard';
 import { useWatchlist } from './hooks/useWatchlist';
 import { useUserThemes } from './hooks/useUserThemes';
 import type { ScreenerFilters } from './types/stock';
 import './App.css';
 
-export type AppMode = 'theme' | 'screener' | 'watchlist';
+export type AppMode = 'theme' | 'screener' | 'watchlist' | 'live';
 
 function AppContent() {
   const { user, loading } = useAuth();
@@ -92,6 +93,25 @@ function AppContent() {
         watchlistCount={watchlist.items.length}
         onHelpOpen={() => setShowHelp(true)}
       />
+      {mode === 'live' ? (
+        <div className="app-body">
+          <LiveDashboard onStockSelect={setSelectedStockCode} selectedCode={selectedStockCode} />
+          {selectedStockCode && (
+            <div className="live-detail-wrap">
+              <button className="live-detail-close" onClick={() => setSelectedStockCode(null)}>닫기 ✕</button>
+              <RightPanel
+                stockCode={selectedStockCode}
+                mode="watchlist"
+                selectedThemeId={null}
+                isWatched={watchlist.isWatched(selectedStockCode)}
+                watchMemo={watchlist.getMemo(selectedStockCode)}
+                onWatchToggle={handleWatchToggle}
+                onMemoUpdate={watchlist.updateMemo}
+              />
+            </div>
+          )}
+        </div>
+      ) : (
       <div className="app-body">
         <LeftPanel
           mode={mode}
@@ -122,6 +142,7 @@ function AppContent() {
           onMemoUpdate={watchlist.updateMemo}
         />
       </div>
+      )}
       {showHelp && <HelpPage onClose={() => setShowHelp(false)} />}
       {showSplash && <SplashModal onClose={() => { localStorage.setItem('siya_splash_seen', '1'); setShowSplash(false); }} />}
     </div>

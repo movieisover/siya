@@ -1,0 +1,111 @@
+"""시야 실시간 중계 — KIS 응답 파서 테스트 (네트워크 불필요)
+실행: python -m pytest tests/test_live_parse.py -q
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src', 'live'))
+import kis_live_parse as P  # noqa: E402
+
+
+def _stock_fields(code, price, sign, diff, rate, t="093015", vol="1234567", amt="98765432100"):
+    f = [""] * len(P.H0STCNT0_COLS)
+    idx = {c: i for i, c in enumerate(P.H0STCNT0_COLS)}
+    f[idx["MKSC_SHRN_ISCD"]] = code
+    f[idx["STCK_CNTG_HOUR"]] = t
+    f[idx["STCK_PRPR"]] = price
+    f[idx["PRDY_VRSS_SIGN"]] = sign
+    f[idx["PRDY_VRSS"]] = diff
+    f[idx["PRDY_CTRT"]] = rate
+    f[idx["STCK_OPRC"]] = "70000"
+    f[idx["STCK_HGPR"]] = "72000"
+    f[idx["STCK_LWPR"]] = "69500"
+    f[idx["ACML_VOL"]] = vol
+    f[idx["ACML_TR_PBMN"]] = amt
+    return f
+
+
+def test_single_record():
+    raw = "0|H0STCNT0|001|" + "^".join(_stock_fields("005930", "71200", "2", "800", "1.14"))
+    tr, recs = P.split_realtime(raw)
+    q = P.quote_from_ws(recs[0])
+    assert tr == "H0STCNT0" and q["stock_code"] == "005930"
+    assert q["price"] == 71200 and q["change"] == 800 and q["change_rate"] == 1.14
+    assert q["volume"] == 1234567 and q["trade_value"] == 98765432100 and q["exec_time"] == "093015"
+
+
+def test_multi_record_and_down_sign():
+    a = _stock_fields("005930", "71200", "2", "800", "1.14")
+    b = _stock_fields("000660", "180000", "5", "2500", "-1.37")
+    raw = "0|H0STCNT0|002|" + "^".join(a + b)
+    _, recs = P.split_realtime(raw)
+    assert [r["MKSC_SHRN_ISCD"] for r in recs] == ["005930", "000660"]
+    q = P.quote_from_ws(recs[1])
+    assert q["change"] == -2500 and q["change_rate"] == -1.37
+
+
+def test_extra_columns_tolerated():
+    f = _stock_fields("005930", "71200", "2", "800", "1.14") + ["K"]   # KIS가 컬럼을 늘린 경우
+    _, recs = P.split_realtime("0|H0STCNT0|001|" + "^".join(f))
+    assert recs[0]["MKSC_SHRN_ISCD"] == "005930"
+
+
+def test_control_and_pingpong():
+    ok = '{"header":{"tr_id":"H0STCNT0","tr_key":"005930","encrypt":"N"},"body":{"rt_cd":"0","msg_cd":"OPSP0000","msg1":"SUBSCRIBE SUCCESS","output":{"iv":"x","key":"y"}}}'
+    c = P.parse_control(ok)
+    assert c["ok"] and c["tr_key"] == "005930" and not c["pingpong"]
+    over = '{"header":{"tr_id":"H0STCNT0","tr_key":"035720","encrypt":"N"},"body":{"rt_cd":"1","msg_cd":"OPSP0008","msg1":"MAX SUBSCRIBE OVER"}}'
+    assert P.parse_control(over)["ok"] is False
+    assert P.parse_control('{"header":{"tr_id":"PINGPONG","datetime":"20261216093000"}}')["pingpong"]
+    assert P.split_realtime(ok) is None
+
+
+def test_program_record():
+    f = [""] * len(P.H0UPPGM0_COLS)
+    idx = {c: i for i, c in enumerate(P.H0UPPGM0_COLS)}
+    f[idx["bstp_cls_code"]] = "0001"
+    f[idx["nabt_smtn_ntby_tr_pbmn"]] = "-12345"
+    f[idx["arbt_smtn_ntby_tr_pbmn"]] = "678"
+    _, recs = P.split_realtime("0|H0UPPGM0|001|" + "^".join(f))
+    p = P.program_from_ws(recs[0])
+    assert p["index"] == "0001" and p["nabt_net"] == -12345 and p["arbt_net"] == 678
+
+
+def test_num_distinguishes_zero_and_missing():
+    assert P.num("0") == 0 and P.num("") is None and P.num("-") is None and P.num("1,234") == 1234
+
+
+def test_index_and_investor():
+    i = P.index_from_rest("0001", {"bstp_nmix_prpr": "2650.12", "bstp_nmix_prdy_vrss": "12.3",
+                                   "prdy_vrss_sign": "5", "bstp_nmix_prdy_ctrt": "-0.46",
+                                   "ascn_issu_cnt": "300", "down_issu_cnt": "550"})
+    assert i["name"] == "코스피" and i["change"] == -12.3 and i["down"] == 550
+    inv = P.investor_from_rest([{"frgn_ntby_tr_pbmn": "-150000", "orgn_ntby_tr_pbmn": "20000",
+                                 "prsn_ntby_tr_pbmn": "130000"}])
+    assert inv["foreign"] == -150000 and inv["individual"] == 130000
+
+
+def test_sectors_and_themes():
+    rows = [{"bstp_cls_code": "0001", "hts_kor_isnm": "종합", "bstp_nmix_prdy_ctrt": "0.1", "prdy_vrss_sign": "2"}]
+    rows += [{"bstp_cls_code": f"00{i:02d}", "hts_kor_isnm": f"업종{i}", "bstp_nmix_prdy_ctrt": str(i * 0.3),
+              "prdy_vrss_sign": "2" if i % 2 else "5"} for i in range(5, 20)]
+    strong, weak = P.sectors_from_rest("코스피", rows, top=3)
+    assert all(s["code"] != "0001" for s in strong + weak)
+    assert strong[0]["change_rate"] >= strong[-1]["change_rate"] and weak[0]["change_rate"] < 0
+
+    members = {"반도체": ["A", "B"], "2차전지": ["C", "D"], "단독": ["E"]}
+    quotes = {"A": {"change_rate": 3.0}, "B": {"change_rate": 1.0}, "C": {"change_rate": -2.0},
+              "D": {"change_rate": -1.0}, "E": {"change_rate": 9.0}}
+    s, w = P.theme_strength(members, quotes, top=5)
+    assert s[0]["name"] == "반도체" and s[0]["avg_rate"] == 2.0 and all(x["name"] != "단독" for x in s)
+
+
+def test_pick_front_futures():
+    lines = [
+        "1|A0166000|KR4A01660000|KOSPI200 F 202612|  |      |  |K2I|KOSPI200",
+        "1|A0167000|KR4A01670000|KOSPI200 F 202703|  |      |  |K2I|KOSPI200",
+        "1|A0566000|KR4A05660000|미니KOSPI200 F 202612|  |      |  |MKI|미니KOSPI200",
+        "4|D0166000|KR4D01660000|KOSPI200 SP 2612-2703|  |      |  |K2I|KOSPI200",
+        "2|B0166350|KR4B01663500|KOSPI200 C 202612 350.0|  |350|  |K2I|KOSPI200",
+    ]
+    assert P.pick_front_futures(lines) == "A0166000"

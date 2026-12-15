@@ -22,5 +22,10 @@ numpy>=1.24.0
 # sqlalchemy>=2.0.0
 # psycopg2-binary>=2.9.9
 
+# 실시간 대시보드 중계 (src/live/live_relay.py)
+websockets>=12.0
+requests>=2.31
+supabase>=2.0
+
 # 개발 도구
 python-dotenv>=1.0.0

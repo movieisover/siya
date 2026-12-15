@@ -258,3 +258,36 @@ CREATE TRIGGER tr_stocks_updated_at
 CREATE TRIGGER tr_users_updated_at
     BEFORE UPDATE ON users
     FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+
+
+-- ============================================================
+-- 실시간 대시보드 (A안, 사내 이용) — 2026-12-16
+-- 집 PC 중계 프로그램(src/live/live_relay.py)이 service key 로 live_quotes·live_market 에 쓰고,
+-- 화면은 private Broadcast 'siya:live'(1초) + 테이블 스냅샷(15초 보조)으로 받는다.
+-- ============================================================
+CREATE TABLE live_watchlist (                     -- 사용자별 실시간 종목 (최대 39개, 트리거)
+    user_id     UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    stock_code  VARCHAR(10) NOT NULL REFERENCES stocks(stock_code),
+    sort_order  INTEGER NOT NULL DEFAULT 0,
+    added_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, stock_code)
+);
+-- RLS: 본인 행만 읽기/추가/수정/삭제. trg_live_watchlist_limit → 39개 초과 시 P0001
+-- (KIS 웹소켓 등록 한도 41건 - 프로그램매매 2건 = 39)
+
+CREATE TABLE live_quotes (                        -- 종목별 최신 실시간 시세 스냅샷
+    stock_code  VARCHAR(10) PRIMARY KEY,
+    price NUMERIC, change NUMERIC, change_rate NUMERIC, sign VARCHAR(1),
+    open NUMERIC, high NUMERIC, low NUMERIC,
+    volume      BIGINT,                           -- 누적 거래량(주)
+    trade_value BIGINT,                           -- 누적 거래대금(원)  ※ 원 단위 (화면 표시용 스냅샷)
+    exec_time   VARCHAR(6),                       -- 체결시각 HHMMSS
+    source      VARCHAR(4),                       -- 'ws' 웹소켓 / 'rest' 조회(한도 초과분)
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE live_market (                        -- 시장 지표 묶음 (jsonb)
+    key         VARCHAR(30) PRIMARY KEY,          -- indices·futures·investors·program·sectors·themes·movers·status
+    data        JSONB NOT NULL,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- RLS: live_quotes·live_market 은 authenticated 읽기만. realtime.messages: topic 'siya:live' 수신은 authenticated.

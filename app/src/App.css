@@ -136,6 +136,16 @@
   transition: all 0.15s;
 }
 
+.mode-tab-live-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-red);
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
 .mode-tab.active {
   background: var(--color-accent);
   color: #fff;

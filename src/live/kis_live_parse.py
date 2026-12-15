@@ -1,0 +1,301 @@
+"""
+시야 실시간 — KIS 응답 파서 (네트워크 없이 단위 테스트 가능하도록 분리)
+
+웹소켓 실시간 데이터 형식:  "0|TR_ID|건수|필드1^필드2^...(건수 × 컬럼수)"
+  - 첫 글자 0 = 평문, 1 = 암호화(이 중계기에서는 쓰지 않음)
+  - 제어 메시지(구독 응답·PINGPONG)는 JSON
+컬럼 순서는 KIS 공식 예제(koreainvestment/open-trading-api, examples_llm)를 따른다.
+"""
+
+import json
+
+# [실시간-003] 국내주식 실시간체결가(KRX) H0STCNT0
+H0STCNT0_COLS = [
+    "MKSC_SHRN_ISCD", "STCK_CNTG_HOUR", "STCK_PRPR", "PRDY_VRSS_SIGN",
+    "PRDY_VRSS", "PRDY_CTRT", "WGHN_AVRG_STCK_PRC", "STCK_OPRC",
+    "STCK_HGPR", "STCK_LWPR", "ASKP1", "BIDP1", "CNTG_VOL", "ACML_VOL",
+    "ACML_TR_PBMN", "SELN_CNTG_CSNU", "SHNU_CNTG_CSNU", "NTBY_CNTG_CSNU",
+    "CTTR", "SELN_CNTG_SMTN", "SHNU_CNTG_SMTN", "CCLD_DVSN", "SHNU_RATE",
+    "PRDY_VOL_VRSS_ACML_VOL_RATE", "OPRC_HOUR", "OPRC_VRSS_PRPR_SIGN",
+    "OPRC_VRSS_PRPR", "HGPR_HOUR", "HGPR_VRSS_PRPR_SIGN", "HGPR_VRSS_PRPR",
+    "LWPR_HOUR", "LWPR_VRSS_PRPR_SIGN", "LWPR_VRSS_PRPR", "BSOP_DATE",
+    "NEW_MKOP_CLS_CODE", "TRHT_YN", "ASKP_RSQN1", "BIDP_RSQN1",
+    "TOTAL_ASKP_RSQN", "TOTAL_BIDP_RSQN", "VOL_TNRT",
+    "PRDY_SMNS_HOUR_ACML_VOL", "PRDY_SMNS_HOUR_ACML_VOL_RATE",
+    "HOUR_CLS_CODE", "MRKT_TRTM_CLS_CODE", "VI_STND_PRC",
+]
+
+# [실시간] 국내지수 실시간프로그램매매 H0UPPGM0
+H0UPPGM0_COLS = [
+    "bstp_cls_code", "bsop_hour", "arbt_seln_entm_cnqn", "arbt_seln_onsl_cnqn",
+    "arbt_shnu_entm_cnqn", "arbt_shnu_onsl_cnqn", "nabt_seln_entm_cnqn",
+    "nabt_seln_onsl_cnqn", "nabt_shnu_entm_cnqn", "nabt_shnu_onsl_cnqn",
+    "arbt_seln_entm_cntg_amt", "arbt_seln_onsl_cntg_amt", "arbt_shnu_entm_cntg_amt",
+    "arbt_shnu_onsl_cntg_amt", "nabt_seln_entm_cntg_amt", "nabt_seln_onsl_cntg_amt",
+    "nabt_shnu_entm_cntg_amt", "nabt_shnu_onsl_cntg_amt", "arbt_smtn_seln_vol",
+    "arbt_smtm_seln_vol_rate", "arbt_smtn_seln_tr_pbmn", "arbt_smtm_seln_tr_pbmn_rate",
+    "arbt_smtn_shnu_vol", "arbt_smtm_shnu_vol_rate", "arbt_smtn_shnu_tr_pbmn",
+    "arbt_smtm_shnu_tr_pbmn_rate", "arbt_smtn_ntby_qty", "arbt_smtm_ntby_qty_rate",
+    "arbt_smtn_ntby_tr_pbmn", "arbt_smtm_ntby_tr_pbmn_rate", "nabt_smtn_seln_vol",
+    "nabt_smtm_seln_vol_rate", "nabt_smtn_seln_tr_pbmn", "nabt_smtm_seln_tr_pbmn_rate",
+    "nabt_smtn_shnu_vol", "nabt_smtm_shnu_vol_rate", "nabt_smtn_shnu_tr_pbmn",
+    "nabt_smtm_shnu_tr_pbmn_rate", "nabt_smtn_ntby_qty", "nabt_smtm_ntby_qty_rate",
+    "nabt_smtn_ntby_tr_pbmn", "nabt_smtm_ntby_tr_pbmn_rate", "whol_entm_seln_vol",
+    "entm_seln_vol_rate", "whol_entm_seln_tr_pbmn", "entm_seln_tr_pbmn_rate",
+    "whol_entm_shnu_vol", "entm_shnu_vol_rate", "whol_entm_shnu_tr_pbmn",
+    "entm_shnu_tr_pbmn_rate", "whol_entm_ntby_qt", "entm_ntby_qty_rat",
+    "whol_entm_ntby_tr_pbmn", "entm_ntby_tr_pbmn_rate", "whol_onsl_seln_vol",
+    "onsl_seln_vol_rate", "whol_onsl_seln_tr_pbmn", "onsl_seln_tr_pbmn_rate",
+    "whol_onsl_shnu_vol", "onsl_shnu_vol_rate", "whol_onsl_shnu_tr_pbmn",
+    "onsl_shnu_tr_pbmn_rate", "whol_onsl_ntby_qty", "onsl_ntby_qty_rate",
+    "whol_onsl_ntby_tr_pbmn", "onsl_ntby_tr_pbmn_rate", "total_seln_qty",
+    "whol_seln_vol_rate", "total_seln_tr_pbmn", "whol_seln_tr_pbmn_rate",
+    "shnu_cntg_smtn", "whol_shun_vol_rate", "total_shnu_tr_pbmn",
+    "whol_shun_tr_pbmn_rate", "whol_ntby_qty", "whol_smtm_ntby_qty_rate",
+    "whol_ntby_tr_pbmn", "whol_ntby_tr_pbmn_rate", "arbt_entm_ntby_qty",
+    "arbt_entm_ntby_tr_pbmn", "arbt_onsl_ntby_qty", "arbt_onsl_ntby_tr_pbmn",
+    "nabt_entm_ntby_qty", "nabt_entm_ntby_tr_pbmn", "nabt_onsl_ntby_qty",
+    "nabt_onsl_ntby_tr_pbmn", "acml_vol", "acml_tr_pbmn",
+]
+
+COLUMNS = {"H0STCNT0": H0STCNT0_COLS, "H0UPPGM0": H0UPPGM0_COLS}
+
+# KIS 업종(지수) 코드 → 표시명
+INDEX_NAMES = {"0001": "코스피", "1001": "코스닥", "2001": "코스피200"}
+
+
+def num(v):
+    """KIS 문자열 숫자 → float. 빈값·'-'·변환불가는 None (0과 구분)."""
+    if v is None:
+        return None
+    s = str(v).strip().replace(",", "")
+    if s in ("", "-"):
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def signed(value, sign):
+    """KIS '전일대비'는 부호 없이 오는 경우가 있어 부호코드(4·5=하락)로 맞춘다."""
+    v = num(value)
+    if v is None:
+        return None
+    if str(sign) in ("4", "5") and v > 0:
+        return -v
+    return v
+
+
+def split_realtime(raw):
+    """실시간 데이터 문자열 → (tr_id, [레코드 dict, ...]). 제어(JSON) 메시지면 None."""
+    if not raw or raw[0] not in ("0", "1"):
+        return None
+    parts = raw.split("|", 3)
+    if len(parts) < 4:
+        return None
+    enc, tr_id, cnt, body = parts
+    if enc == "1":
+        return tr_id, []          # 암호화 TR은 구독하지 않는다
+    cols = COLUMNS.get(tr_id)
+    if not cols:
+        return tr_id, []
+    fields = body.split("^")
+    try:
+        n = max(int(cnt), 1)
+    except ValueError:
+        n = 1
+    # 건수만큼 균등 분할 (예제 컬럼 수보다 필드가 많으면 KIS가 컬럼을 추가한 것 → 앞쪽만 사용)
+    per = len(fields) // n if n else len(fields)
+    if per < len(cols):
+        per = len(fields)
+        n = 1
+    recs = []
+    for i in range(n):
+        chunk = fields[i * per:(i + 1) * per]
+        recs.append(dict(zip(cols, chunk)))
+    return tr_id, recs
+
+
+def parse_control(raw):
+    """제어 메시지(JSON). 반환 dict: tr_id, tr_key, ok, msg, pingpong"""
+    try:
+        d = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    h = d.get("header", {}) or {}
+    b = d.get("body") or {}
+    return {
+        "tr_id": h.get("tr_id"),
+        "tr_key": h.get("tr_key"),
+        "ok": b.get("rt_cd") == "0" if b else None,
+        "msg": b.get("msg1", ""),
+        "pingpong": h.get("tr_id") == "PINGPONG",
+    }
+
+
+def quote_from_ws(r):
+    """H0STCNT0 레코드 → live_quotes 행"""
+    return {
+        "stock_code": r.get("MKSC_SHRN_ISCD"),
+        "price": num(r.get("STCK_PRPR")),
+        "change": signed(r.get("PRDY_VRSS"), r.get("PRDY_VRSS_SIGN")),
+        "change_rate": num(r.get("PRDY_CTRT")),
+        "sign": r.get("PRDY_VRSS_SIGN"),
+        "open": num(r.get("STCK_OPRC")),
+        "high": num(r.get("STCK_HGPR")),
+        "low": num(r.get("STCK_LWPR")),
+        "volume": int(num(r.get("ACML_VOL")) or 0),
+        "trade_value": int(num(r.get("ACML_TR_PBMN")) or 0),
+        "exec_time": r.get("STCK_CNTG_HOUR"),
+        "source": "ws",
+    }
+
+
+def quote_from_multprice(r):
+    """관심종목(멀티종목) 시세조회 FHKST11300006 output 행 → live_quotes 행"""
+    return {
+        "stock_code": r.get("inter_shrn_iscd"),
+        "price": num(r.get("inter2_prpr")),
+        "change": signed(r.get("inter2_prdy_vrss"), r.get("prdy_vrss_sign")),
+        "change_rate": num(r.get("prdy_ctrt")),
+        "sign": r.get("prdy_vrss_sign"),
+        "open": num(r.get("inter2_oprc")),
+        "high": num(r.get("inter2_hgpr")),
+        "low": num(r.get("inter2_lwpr")),
+        "volume": int(num(r.get("acml_vol")) or 0),
+        "trade_value": int(num(r.get("acml_tr_pbmn")) or 0),
+        "exec_time": None,
+        "source": "rest",
+    }
+
+
+def program_from_ws(r):
+    """H0UPPGM0 레코드 → 프로그램매매 요약 (금액 단위는 KIS 원값 그대로)"""
+    return {
+        "index": r.get("bstp_cls_code"),
+        "time": r.get("bsop_hour"),
+        "arbt_net": num(r.get("arbt_smtn_ntby_tr_pbmn")),     # 차익 순매수 대금
+        "nabt_net": num(r.get("nabt_smtn_ntby_tr_pbmn")),     # 비차익 순매수 대금
+        "total_net": num(r.get("whol_ntby_tr_pbmn")),         # 전체 순매수 대금
+    }
+
+
+def index_from_rest(code, o):
+    """업종 지수 현재가 FHPUP02100000 output → 지수 요약"""
+    return {
+        "code": code,
+        "name": INDEX_NAMES.get(code, code),
+        "value": num(o.get("bstp_nmix_prpr")),
+        "change": signed(o.get("bstp_nmix_prdy_vrss"), o.get("prdy_vrss_sign")),
+        "change_rate": num(o.get("bstp_nmix_prdy_ctrt")),
+        "trade_value": num(o.get("acml_tr_pbmn")),            # 백만원
+        "up": num(o.get("ascn_issu_cnt")),
+        "down": num(o.get("down_issu_cnt")),
+        "flat": num(o.get("stnr_issu_cnt")),
+    }
+
+
+def futures_from_rest(code, o):
+    """선물옵션 시세 FHMIF10000000 output1 → 코스피200 선물 요약"""
+    return {
+        "code": code,
+        "name": (o.get("hts_kor_isnm") or "").strip() or code,
+        "price": num(o.get("futs_prpr")),
+        "change": signed(o.get("futs_prdy_vrss"), o.get("prdy_vrss_sign")),
+        "change_rate": num(o.get("futs_prdy_ctrt")),
+        "volume": num(o.get("acml_vol")),                     # 계약 건수
+        "trade_value": num(o.get("acml_tr_pbmn")),            # 계약 금액(백만원)
+        "open_interest": num(o.get("hts_otst_stpl_qty")),
+        "oi_change": num(o.get("otst_stpl_qty_icdc")),
+        "basis": num(o.get("mrkt_basis") or o.get("basis")),
+    }
+
+
+def investor_from_rest(rows):
+    """시장별 투자자매매동향(시세) FHPTJ04030000 → 외국인·기관·개인 순매수 대금(백만원)"""
+    if isinstance(rows, list):
+        rows = rows[0] if rows else {}
+    rows = rows or {}
+    return {
+        "foreign": num(rows.get("frgn_ntby_tr_pbmn")),
+        "institution": num(rows.get("orgn_ntby_tr_pbmn")),
+        "individual": num(rows.get("prsn_ntby_tr_pbmn")),
+        "foreign_qty": num(rows.get("frgn_ntby_qty")),
+        "institution_qty": num(rows.get("orgn_ntby_qty")),
+        "individual_qty": num(rows.get("prsn_ntby_qty")),
+    }
+
+
+def sectors_from_rest(market, rows, top=5):
+    """업종별 전체시세 FHPUP02140000 output2 → 강세·약세 업종 (종합지수 제외)"""
+    items = []
+    for r in rows or []:
+        code = (r.get("bstp_cls_code") or "").strip()
+        rate = num(r.get("bstp_nmix_prdy_ctrt"))
+        if not code or rate is None or code in ("0001", "1001"):
+            continue
+        rate = -abs(rate) if str(r.get("prdy_vrss_sign")) in ("4", "5") else rate
+        items.append({"market": market, "code": code,
+                      "name": (r.get("hts_kor_isnm") or "").strip(), "change_rate": rate})
+    items.sort(key=lambda x: x["change_rate"], reverse=True)
+    return items[:top], list(reversed(items[-top:])) if len(items) > top else []
+
+
+def ranking_from_rest(rows, top=10):
+    """등락률 순위 FHPST01700000 output → 종목 리스트"""
+    out = []
+    for r in (rows or [])[:top]:
+        code = r.get("stck_shrn_iscd") or r.get("mksc_shrn_iscd")
+        rate = num(r.get("prdy_ctrt"))
+        if not code or rate is None:
+            continue
+        out.append({"code": code, "name": (r.get("hts_kor_isnm") or "").strip(),
+                    "price": num(r.get("stck_prpr")), "change_rate": rate})
+    return out
+
+
+def theme_strength(theme_members, quotes, top=5):
+    """테마별 평균 등락률. theme_members: {테마명: [코드...]}, quotes: {코드: {change_rate}}"""
+    rows = []
+    for name, codes in theme_members.items():
+        rates = [quotes[c]["change_rate"] for c in codes
+                 if c in quotes and quotes[c].get("change_rate") is not None]
+        if len(rates) < 2:
+            continue
+        up = sum(1 for x in rates if x > 0)
+        rows.append({"name": name, "avg_rate": round(sum(rates) / len(rates), 2),
+                     "up": up, "count": len(rates)})
+    rows.sort(key=lambda x: x["avg_rate"], reverse=True)
+    strong = rows[:top]
+    weak = list(reversed(rows[-top:])) if len(rows) > top else []
+    return strong, weak
+
+
+def pick_front_futures(lines):
+    """지수선물 마스터(fo_idx_code_mts.mst, '|' 구분) 줄 목록 → 코스피200 선물 최근월물 단축코드.
+
+    컬럼: 상품종류|단축코드|표준코드|한글종목명|ATM구분|행사가|월물구분코드|기초자산단축코드|기초자산명
+    옵션·스프레드·미니를 빼고, 남은 코스피200 선물 중 최근월(가장 이른 만기)을 고른다.
+    """
+    cands = []
+    for ln in lines:
+        p = [x.strip() for x in ln.split("|")]
+        if len(p) < 4:
+            continue
+        name = p[3]
+        up = name.upper()
+        toks = f" {up} "
+        if " F " not in toks or " SP " in toks or "미니" in name or "MINI" in up:
+            continue
+        if not ("KOSPI200" in up.replace(" ", "") or "코스피200" in name.replace(" ", "")):
+            continue
+        cands.append((name, p[1]))
+    if not cands:
+        return None
+    # 이름 끝의 YYYYMM/YYMM 숫자가 작을수록 근월물
+    def month_key(c):
+        digits = "".join(ch for ch in c[0] if ch.isdigit())
+        return digits[-6:] if digits else "999999"
+    cands.sort(key=month_key)
+    return cands[0][1]

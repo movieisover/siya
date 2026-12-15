@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 import { calculateStockScore } from '../lib/scoring';
 import type { Stock, PriceDaily, Valuation, Financials, StockScore, Technical } from '../types/stock';
 
-type AppMode = 'theme' | 'screener' | 'watchlist';
+type AppMode = 'theme' | 'screener' | 'watchlist' | 'live';
 
 export interface SectorAvg {
   per: number | null;

@@ -32,6 +32,8 @@
 - GitHub Actions는 해외 서버이지만 KIS API는 REST 호출 시 IP 제한 없음 (토큰만 IP 바인딩)
 
 ### 3단계 (상용화 확장): 한국 서버 + 웹소켓 실시간
+
+> **2026-12-16 1차 구현(A안, 사내)**: 한국 서버 대신 **집 PC**에서 `src/live/live_relay.py` 실행 → 웹소켓 실시간 + Supabase Broadcast. 남은 것: 해외선물(나스닥·WTI) 시세 신청 여부, 미 국채·실시간 환율 소스, 모바일 화면, PC가 꺼질 때를 대비한 서울 서버 이전.
 ```
 한국 서버 (AWS Seoul / NCP 등)
   └── KIS 웹소켓 연결 (H0STCNT0: 실시간 체결가)

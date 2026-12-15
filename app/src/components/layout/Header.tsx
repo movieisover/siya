@@ -156,6 +156,12 @@ export default function Header({ mode, onModeChange, onStockSelect, watchlistCou
         >
           관심종목{watchlistCount > 0 ? ` (${watchlistCount})` : ''}
         </button>
+        <button
+          className={`mode-tab ${mode === 'live' ? 'active' : ''}`}
+          onClick={() => onModeChange('live')}
+        >
+          <span className="mode-tab-live-dot" />실시간
+        </button>
       </div>
 
       <div className="search-box" ref={searchRef}>

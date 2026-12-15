@@ -1,0 +1,571 @@
+"""
+시야 (Siya) — 실시간 시장 대시보드 중계 프로그램 (A안, 사내 이용)
+
+KIS 실시간 시세는 해외 클라우드 IP에서 차단되므로(핵심규칙 10) 국내 IP의 집 PC에서 장중에 실행한다.
+
+  KIS 웹소켓 ─┬─ H0STCNT0 종목 실시간 체결가 (사용자들이 고른 종목, 최대 39건)
+             └─ H0UPPGM0 코스피·코스닥 프로그램매매 (2건)        ← 앱키당 등록 한도 41건
+  KIS REST  ── 지수·코스피200 선물·투자자별 순매수·업종/테마 강약·등락률 순위·한도 초과 종목
+        │
+        ▼
+  Supabase ─┬─ Broadcast 'siya:live' (1초마다 바뀐 값만) → 시야 화면 즉시 반영
+            └─ live_quotes / live_market 테이블 (5초마다) → 처음 연 화면·재접속용 스냅샷
+
+실행 (집 PC, 아나콘다 프롬프트):
+  conda activate siya && set PYTHONIOENCODING=utf-8
+  python src/live/live_relay.py            # 장 시간(08:40~15:40)에만 동작, 끝나면 자동 종료
+  python src/live/live_relay.py --force    # 장외 시간에도 강제 실행 (연결 점검용)
+  python src/live/live_relay.py --no-write # DB·화면 전송 없이 수신 내용만 출력 (점검용)
+자동 실행: run_live.bat 을 Windows 작업 스케줄러에 평일 08:35 로 등록.
+"""
+
+import os
+import sys
+import io
+import json
+import time
+import asyncio
+import zipfile
+import argparse
+import threading
+import traceback
+from datetime import datetime, timedelta, timezone
+
+import requests
+import websockets
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, '..', 'data', 'collectors'))
+
+import kis_api                        # noqa: E402  (토큰 공유·REST 호출·0.4초 간격)
+from utils import get_supabase        # noqa: E402
+import kis_live_parse as P            # noqa: E402
+
+KST = timezone(timedelta(hours=9))
+WS_URL = "ws://ops.koreainvestment.com:21000/tryitout"
+FUTURES_MASTER_URL = "https://new.real.download.dws.co.kr/common/master/fo_idx_code_mts.mst.zip"
+TOPIC = "siya:live"
+
+WS_LIMIT = 41                  # KIS 웹소켓 등록 한도 (앱키당)
+PROGRAM_INDEXES = ["0001", "1001"]
+STOCK_WS_SLOTS = WS_LIMIT - len(PROGRAM_INDEXES)   # = 39 → 사용자별 상한과 동일 (DB 트리거)
+
+OPEN_AT = (8, 40)              # 장 시작 전 준비
+CLOSE_AT = (15, 40)            # 장 마감(15:30) + 동시호가 반영 여유
+
+BROADCAST_EVERY = 1.0          # 초
+DB_EVERY = 5.0
+WATCHLIST_EVERY = 30.0
+VERSION = "2026-12-16"
+
+
+def now_kst():
+    return datetime.now(KST)
+
+
+def in_session():
+    t = now_kst()
+    if t.weekday() >= 5:
+        return False
+    hm = (t.hour, t.minute)
+    return OPEN_AT <= hm < CLOSE_AT
+
+
+def log(msg):
+    print(f"[{now_kst():%H:%M:%S}] {msg}", flush=True)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 공유 상태 (웹소켓 루프 · REST 스레드 · 전송 루프가 함께 쓴다)
+# ─────────────────────────────────────────────────────────────────────────────
+class State:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.quotes = {}                 # code → row
+        self.dirty_bc = set()            # 다음 브로드캐스트에 보낼 종목
+        self.dirty_db = set()            # 다음 DB 저장에 보낼 종목
+        self.market = {}                 # key → data
+        self.mdirty_bc = set()
+        self.mdirty_db = set()
+        self.ws_codes = []               # 웹소켓으로 받는 종목
+        self.rest_codes = []             # 한도 초과로 REST 로 받는 종목
+        self.ws_connected = False
+        self.lags = []                   # 최근 체결 지연(초)
+        self.last_tick = None
+        self.errors = 0
+        self.started_at = now_kst().isoformat()
+
+    def put_quote(self, row):
+        code = row.get("stock_code")
+        if not code or row.get("price") is None:
+            return
+        row["updated_at"] = datetime.now(timezone.utc).isoformat()
+        with self.lock:
+            prev = self.quotes.get(code)
+            # REST 값이 웹소켓 값을 덮어쓰지 않게 (웹소켓 종목은 웹소켓이 우선)
+            if prev and prev.get("source") == "ws" and row["source"] == "rest" and code in self.ws_codes:
+                return
+            self.quotes[code] = row
+            self.dirty_bc.add(code)
+            self.dirty_db.add(code)
+
+    def put_market(self, key, data):
+        with self.lock:
+            self.market[key] = data
+            self.mdirty_bc.add(key)
+            self.mdirty_db.add(key)
+
+    def take(self, kind):
+        with self.lock:
+            if kind == "bc":
+                q = [self.quotes[c] for c in self.dirty_bc]
+                m = {k: self.market[k] for k in self.mdirty_bc}
+                self.dirty_bc.clear(); self.mdirty_bc.clear()
+            else:
+                q = [self.quotes[c] for c in self.dirty_db]
+                m = {k: self.market[k] for k in self.mdirty_db}
+                self.dirty_db.clear(); self.mdirty_db.clear()
+        return q, m
+
+
+S = State()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Supabase
+# ─────────────────────────────────────────────────────────────────────────────
+class Sink:
+    def __init__(self, write=True):
+        self.write = write
+        self.sb = get_supabase()
+        self.url = os.getenv("SUPABASE_URL").rstrip("/")
+        self.key = os.getenv("SUPABASE_SERVICE_KEY")
+
+    def broadcast(self, payload):
+        if not self.write:
+            return
+        body = {"messages": [{"topic": TOPIC, "event": "tick", "payload": payload, "private": True}]}
+        try:
+            r = requests.post(f"{self.url}/realtime/v1/api/broadcast", json=body, timeout=(3, 5),
+                              headers={"apikey": self.key, "Authorization": f"Bearer {self.key}"})
+            if r.status_code >= 300:
+                log(f"⚠️ 브로드캐스트 실패 {r.status_code}: {r.text[:120]}")
+        except requests.RequestException as e:
+            log(f"⚠️ 브로드캐스트 오류: {e.__class__.__name__}")
+
+    def save(self, quotes, market):
+        if not self.write:
+            return
+        try:
+            if quotes:
+                self.sb.table("live_quotes").upsert(quotes, on_conflict="stock_code").execute()
+            if market:
+                ts = datetime.now(timezone.utc).isoformat()
+                rows = [{"key": k, "data": v, "updated_at": ts} for k, v in market.items()]
+                self.sb.table("live_market").upsert(rows, on_conflict="key").execute()
+        except Exception as e:
+            S.errors += 1
+            log(f"⚠️ DB 저장 오류: {e.__class__.__name__}: {str(e)[:120]}")
+
+    def load_watch_union(self):
+        """모든 사용자의 실시간 종목 합집합. 많이 고른 종목 → 먼저 등록된 종목 순 (규칙 13: PK 정렬)"""
+        rows, off = [], 0
+        while True:
+            res = (self.sb.table("live_watchlist").select("user_id, stock_code, added_at")
+                   .order("user_id").order("stock_code").range(off, off + 999).execute())
+            rows += res.data
+            if len(res.data) < 1000:
+                break
+            off += 1000
+        score = {}
+        for r in rows:
+            c = r["stock_code"]
+            cnt, first = score.get(c, (0, r["added_at"]))
+            score[c] = (cnt + 1, min(first, r["added_at"]))
+        return [c for c, _ in sorted(score.items(), key=lambda kv: (-kv[1][0], kv[1][1], kv[0]))]
+
+    def load_themes(self):
+        """기본 테마 → 종목 매핑 (테마 강약 계산용)"""
+        themes = {t["theme_id"]: t["theme_name"] for t in
+                  self.sb.table("themes").select("theme_id, theme_name").eq("is_active", True)
+                  .order("theme_id").execute().data}
+        members, off = {}, 0
+        while True:
+            res = (self.sb.table("stock_themes").select("id, stock_code, theme_id")
+                   .order("id").range(off, off + 999).execute())
+            for r in res.data:
+                if r["theme_id"] in themes:
+                    members.setdefault(themes[r["theme_id"]], []).append(r["stock_code"])
+            if len(res.data) < 1000:
+                break
+            off += 1000
+        return members
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# KIS REST (별도 스레드에서 순차 호출 — kis_api 가 0.4초 간격을 지킨다)
+# ─────────────────────────────────────────────────────────────────────────────
+Q = "/uapi/domestic-stock/v1/quotations"
+
+
+def rest_multprice(codes):
+    out = []
+    for i in range(0, len(codes), 30):
+        chunk = codes[i:i + 30]
+        params = {}
+        for n, c in enumerate(chunk, 1):
+            params[f"FID_COND_MRKT_DIV_CODE_{n}"] = "J"
+            params[f"FID_INPUT_ISCD_{n}"] = c
+        d = kis_api.kis_get(f"{Q}/intstock-multprice", "FHKST11300006", params)
+        if d:
+            out += [P.quote_from_multprice(r) for r in (d.get("output") or [])]
+    return out
+
+
+class RestWorker(threading.Thread):
+    def __init__(self, sink, futures_code):
+        super().__init__(daemon=True)
+        self.sink = sink
+        self.fut = futures_code
+        self.stop = threading.Event()
+        self.themes = {}
+        self.theme_quotes = {}
+        self.next = {}
+
+    def due(self, name, every):
+        t = time.time()
+        if t >= self.next.get(name, 0):
+            self.next[name] = t + every
+            return True
+        return False
+
+    def run(self):
+        while not self.stop.is_set():
+            try:
+                self.tick()
+            except Exception as e:
+                S.errors += 1
+                log(f"⚠️ REST 오류: {e.__class__.__name__}: {e}")
+                traceback.print_exc()
+                time.sleep(3)
+            time.sleep(0.2)
+
+    def tick(self):
+        # 지수 (5초)
+        if self.due("index", 5):
+            idx = {}
+            for code in ("0001", "1001", "2001"):
+                d = kis_api.kis_get(f"{Q}/inquire-index-price", "FHPUP02100000",
+                                    {"FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": code})
+                if d and d.get("output"):
+                    idx[code] = P.index_from_rest(code, d["output"])
+            if idx:
+                S.put_market("indices", idx)
+
+        # 한도 초과 종목 (3초)
+        if S.rest_codes and self.due("overflow", 3):
+            for q in rest_multprice(list(S.rest_codes)):
+                S.put_quote(q)
+
+        # 코스피200 선물 (10초)
+        if self.fut and self.due("futures", 10):
+            d = kis_api.kis_get("/uapi/domestic-futureoption/v1/quotations/inquire-price", "FHMIF10000000",
+                                {"FID_COND_MRKT_DIV_CODE": "F", "FID_INPUT_ISCD": self.fut})
+            if d and d.get("output1"):
+                S.put_market("futures", P.futures_from_rest(self.fut, d["output1"]))
+
+        # 투자자별 순매수 (30초): 코스피·코스닥·선물
+        if self.due("investor", 30):
+            inv = {}
+            for key, a, b in (("kospi", "KSP", "0001"), ("kosdaq", "KSQ", "1001"), ("futures", "K2I", "F001")):
+                d = kis_api.kis_get(f"{Q}/inquire-investor-time-by-market", "FHPTJ04030000",
+                                    {"FID_INPUT_ISCD": a, "FID_INPUT_ISCD_2": b})
+                if d:
+                    inv[key] = P.investor_from_rest(d.get("output") or d.get("output1"))
+            if inv:
+                S.put_market("investors", inv)
+
+        # 업종 강약 (60초)
+        if self.due("sectors", 60):
+            strong, weak = [], []
+            for market, code, cls in (("코스피", "0001", "K"), ("코스닥", "1001", "Q")):
+                d = kis_api.kis_get(f"{Q}/inquire-index-category-price", "FHPUP02140000",
+                                    {"FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": code,
+                                     "FID_COND_SCR_DIV_CODE": "20214", "FID_MRKT_CLS_CODE": cls,
+                                     "FID_BLNG_CLS_CODE": "0"})
+                if d:
+                    s, w = P.sectors_from_rest(market, d.get("output2"), top=10)
+                    strong += s; weak += w
+            strong.sort(key=lambda x: x["change_rate"], reverse=True)
+            weak.sort(key=lambda x: x["change_rate"])
+            if strong or weak:
+                S.put_market("sectors", {"strong": strong[:5], "weak": weak[:5]})
+
+        # 강세·약세 종목 (60초): 등락률 순위, 거래량 10만주 이상·ETF/우선주 등 제외
+        if self.due("ranking", 60):
+            res = {}
+            for key, sort in (("up", "0"), ("down", "1")):
+                d = kis_api.kis_get("/uapi/domestic-stock/v1/ranking/fluctuation", "FHPST01700000", {
+                    "fid_cond_mrkt_div_code": "J", "fid_cond_scr_div_code": "20170",
+                    "fid_input_iscd": "0000", "fid_rank_sort_cls_code": sort, "fid_input_cnt_1": "0",
+                    "fid_prc_cls_code": "1", "fid_input_price_1": "", "fid_input_price_2": "",
+                    "fid_vol_cnt": "100000", "fid_trgt_cls_code": "0",
+                    "fid_trgt_exls_cls_code": "1111111111", "fid_div_cls_code": "0",
+                    "fid_rsfl_rate1": "", "fid_rsfl_rate2": ""})
+                if d:
+                    res[key] = P.ranking_from_rest(d.get("output"), top=10)
+            if res:
+                S.put_market("movers", res)
+
+        # 테마 강약 (60초): 시야 기본 테마 종목 시세 → 테마 평균 등락률
+        if self.due("themes", 60):
+            if not self.themes or self.due("theme_reload", 600):
+                self.themes = self.sink.load_themes()
+            codes = sorted({c for v in self.themes.values() for c in v})
+            for q in rest_multprice(codes):
+                self.theme_quotes[q["stock_code"]] = q
+            with S.lock:   # 웹소켓 종목은 최신 체결가로 덮는다
+                for c, q in S.quotes.items():
+                    self.theme_quotes[c] = q
+            strong, weak = P.theme_strength(self.themes, self.theme_quotes)
+            S.put_market("themes", {"strong": strong, "weak": weak})
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# KIS 웹소켓
+# ─────────────────────────────────────────────────────────────────────────────
+def get_approval_key():
+    r = requests.post("https://openapi.koreainvestment.com:9443/oauth2/Approval", timeout=(5, 15),
+                      json={"grant_type": "client_credentials", "appkey": kis_api.APP_KEY,
+                            "secretkey": kis_api.APP_SECRET})
+    r.raise_for_status()
+    return r.json()["approval_key"]
+
+
+def sub_msg(key, tr_id, tr_key, on=True):
+    return json.dumps({
+        "header": {"approval_key": key, "custtype": "P", "tr_type": "1" if on else "2",
+                   "content-type": "utf-8"},
+        "body": {"input": {"tr_id": tr_id, "tr_key": tr_key}},
+    })
+
+
+class WsClient:
+    def __init__(self):
+        self.key = None
+        self.ws = None
+        self.subscribed = set()     # (tr_id, tr_key)
+        self.want = set()
+        self.rejected = set()       # 한도 초과 등으로 거부된 종목 → REST 로
+        self.codes = []
+
+    def desired(self, codes):
+        self.codes = list(codes)
+        want = {("H0UPPGM0", c) for c in PROGRAM_INDEXES}
+        stocks = [c for c in codes if c not in self.rejected][:STOCK_WS_SLOTS]
+        want |= {("H0STCNT0", c) for c in stocks}
+        self.want = want
+        S.ws_codes = stocks
+        S.rest_codes = [c for c in codes if c not in stocks]
+
+    async def sync(self):
+        if not self.ws:
+            return
+        for tr, k in sorted(self.subscribed - self.want):
+            await self.ws.send(sub_msg(self.key, tr, k, on=False))
+            self.subscribed.discard((tr, k))
+            await asyncio.sleep(0.05)
+        for tr, k in sorted(self.want - self.subscribed):
+            await self.ws.send(sub_msg(self.key, tr, k, on=True))
+            self.subscribed.add((tr, k))
+            await asyncio.sleep(0.05)
+
+    def on_data(self, raw):
+        res = P.split_realtime(raw)
+        if not res:
+            return
+        tr_id, recs = res
+        for r in recs:
+            if tr_id == "H0STCNT0":
+                q = P.quote_from_ws(r)
+                S.put_quote(q)
+                et = q.get("exec_time")
+                if et and len(et) == 6:
+                    n = now_kst()
+                    t = n.replace(hour=int(et[:2]), minute=int(et[2:4]), second=int(et[4:]), microsecond=0)
+                    lag = (n - t).total_seconds()
+                    if -5 < lag < 600:
+                        S.lags = (S.lags + [lag])[-200:]
+                S.last_tick = now_kst().isoformat()
+            elif tr_id == "H0UPPGM0":
+                p = P.program_from_ws(r)
+                with S.lock:
+                    prog = dict(S.market.get("program", {}))
+                prog[p["index"]] = p
+                S.put_market("program", prog)
+
+    async def on_control(self, raw):
+        c = P.parse_control(raw)
+        if not c:
+            return
+        if c["pingpong"]:
+            await self.ws.pong(raw.encode() if isinstance(raw, str) else raw)
+            return
+        if c["ok"] is False:
+            log(f"⚠️ 구독 거부 {c['tr_id']} {c['tr_key']}: {c['msg']}")
+            if c["tr_id"] == "H0STCNT0" and c["tr_key"]:
+                self.rejected.add(c["tr_key"])
+                self.subscribed.discard(("H0STCNT0", c["tr_key"]))
+                self.desired(self.codes)          # 거부 종목은 REST 조회로 넘긴다
+                await self.sync()
+
+    async def run(self, stop):
+        backoff = 2
+        while not stop.is_set():
+            try:
+                self.key = get_approval_key()
+                async with websockets.connect(WS_URL, ping_interval=None, open_timeout=10) as ws:
+                    self.ws, self.subscribed = ws, set()
+                    S.ws_connected = True
+                    log(f"✅ KIS 웹소켓 연결 — 종목 {len(S.ws_codes)}개 + 프로그램매매 {len(PROGRAM_INDEXES)}건 구독")
+                    await self.sync()
+                    backoff = 2
+                    async for raw in ws:
+                        if stop.is_set():
+                            break
+                        if raw and raw[0] in ("0", "1"):
+                            self.on_data(raw)
+                        else:
+                            await self.on_control(raw)
+            except Exception as e:
+                S.errors += 1
+                log(f"⚠️ 웹소켓 끊김: {e.__class__.__name__}: {str(e)[:120]} — {backoff}초 후 재연결")
+            finally:
+                S.ws_connected = False
+                self.ws = None
+            if stop.is_set():
+                break
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 60)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+def find_futures_code():
+    override = os.getenv("LIVE_FUTURES_CODE")
+    if override:
+        return override
+    try:
+        r = requests.get(FUTURES_MASTER_URL, timeout=(5, 30))
+        r.raise_for_status()
+        z = zipfile.ZipFile(io.BytesIO(r.content))
+        text = z.read(z.namelist()[0]).decode("cp949", errors="replace")
+        code = P.pick_front_futures(text.splitlines())
+        log(f"코스피200 선물 최근월물: {code}")
+        return code
+    except Exception as e:
+        log(f"⚠️ 선물 종목코드 확인 실패({e.__class__.__name__}) — 선물 지표 생략. "
+            f".env 에 LIVE_FUTURES_CODE=코드 로 지정 가능")
+        return None
+
+
+def status_payload(ws):
+    lag = sorted(S.lags)[len(S.lags) // 2] if S.lags else None
+    return {
+        "ws_connected": S.ws_connected,
+        "ws_stocks": len(S.ws_codes),
+        "rest_stocks": len(S.rest_codes),
+        "rejected": sorted(ws.rejected),
+        "lag_sec": lag,                      # 체결시각 → 수신 지연(중앙값, 초)
+        "last_tick": S.last_tick,
+        "errors": S.errors,
+        "started_at": S.started_at,
+        "heartbeat": now_kst().isoformat(),
+        "session_end": f"{CLOSE_AT[0]:02d}:{CLOSE_AT[1]:02d}",
+        "version": VERSION,
+    }
+
+
+async def main_async(args):
+    sink = Sink(write=not args.no_write)
+    stop = asyncio.Event()
+    ws = WsClient()
+
+    codes = sink.load_watch_union()
+    ws.desired(codes)
+    log(f"실시간 종목 합계 {len(codes)}개 → 웹소켓 {len(S.ws_codes)} / REST {len(S.rest_codes)}")
+
+    rest = RestWorker(sink, find_futures_code())
+    rest.start()
+    ws_task = asyncio.create_task(ws.run(stop))
+
+    last_db = last_watch = 0.0
+    while True:
+        await asyncio.sleep(BROADCAST_EVERY)
+        t = time.time()
+
+        if t - last_watch >= WATCHLIST_EVERY:
+            last_watch = t
+            try:
+                new = sink.load_watch_union()
+                if new != codes:
+                    codes = new
+                    ws.desired(codes)
+                    await ws.sync()
+                    log(f"종목 변경 반영 → 웹소켓 {len(S.ws_codes)} / REST {len(S.rest_codes)}")
+            except Exception as e:
+                log(f"⚠️ 종목 목록 갱신 실패: {e.__class__.__name__}")
+            S.put_market("status", status_payload(ws))
+
+        q, m = S.take("bc")
+        if q or m:
+            if args.no_write:
+                for row in q[:3]:
+                    log(f"  {row['stock_code']} {row['price']:,.0f} ({row['change_rate']}%) [{row['source']}]")
+                for k in m:
+                    log(f"  [{k}] {json.dumps(m[k], ensure_ascii=False)[:160]}")
+            await asyncio.to_thread(sink.broadcast, {"q": q, "m": m, "t": now_kst().isoformat()})
+
+        if t - last_db >= DB_EVERY:
+            last_db = t
+            S.put_market("status", status_payload(ws))
+            q2, m2 = S.take("db")
+            await asyncio.to_thread(sink.save, q2, m2)
+
+        if not args.force and not in_session():
+            log("장 종료 시간 — 중계를 마칩니다.")
+            break
+
+    stop.set()
+    rest.stop.set()
+    st = status_payload(ws); st["ws_connected"] = False; st["stopped"] = True
+    S.put_market("status", st)
+    q2, m2 = S.take("db")
+    sink.save(q2, m2)
+    ws_task.cancel()
+
+
+def main():
+    ap = argparse.ArgumentParser(description="시야 실시간 대시보드 중계")
+    ap.add_argument("--force", action="store_true", help="장외 시간에도 실행")
+    ap.add_argument("--no-write", action="store_true", help="DB·브로드캐스트 없이 수신만 출력")
+    args = ap.parse_args()
+
+    if not kis_api.APP_KEY or not os.getenv("SUPABASE_URL"):
+        sys.exit("❌ .env 에 KIS_APP_KEY / SUPABASE_URL 등이 없습니다.")
+
+    if not args.force:
+        while not in_session():
+            t = now_kst()
+            if t.weekday() >= 5 or (t.hour, t.minute) >= CLOSE_AT:
+                log("오늘은 장 시간이 아닙니다. 종료합니다. (점검은 --force)")
+                return
+            log(f"장 시작 대기 중… ({OPEN_AT[0]:02d}:{OPEN_AT[1]:02d} 시작)")
+            time.sleep(30)
+
+    log(f"시야 실시간 중계 시작 (v{VERSION})")
+    asyncio.run(main_async(args))
+
+
+if __name__ == "__main__":
+    main()
