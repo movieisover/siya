@@ -101,15 +101,14 @@ def test_sectors_and_themes():
 
 
 def test_pick_front_futures():
-    lines = [
-        "1|A0166000|KR4A01660000|KOSPI200 F 202612|  |      |  |K2I|KOSPI200",
-        "1|A0167000|KR4A01670000|KOSPI200 F 202703|  |      |  |K2I|KOSPI200",
-        "1|A0566000|KR4A05660000|미니KOSPI200 F 202612|  |      |  |MKI|미니KOSPI200",
-        "4|D0166000|KR4D01660000|KOSPI200 SP 2612-2703|  |      |  |K2I|KOSPI200",
-        "2|B0166350|KR4B01663500|KOSPI200 C 202612 350.0|  |350|  |K2I|KOSPI200",
-    ]
-    assert P.pick_front_futures(lines) == "A0166000"
-
+    # 2026-12-16 집 PC에서 받은 실제 마스터 앞부분
+    lines = """1|A01706|KR4A01760003|F 202706| |00000.00|2|2001|KOSPI200
+1|A01703|KR4A01730006|F 202703| |00000.00|1|2001|KOSPI200
+1|A01709|KR4A01790000|F 202709| |00000.00|3|2001|KOSPI200
+7|A04701|KR4A04710005|변동성F 202701| |00000.00|1|0503|VKOSPI
+B|A05701|KR4A05710004|미니F 202701| |00000.00|1|2001|KOSPI200
+3|A06703|KR4A06730001|코스닥150F 202703| |00000.00|1|3003|KSQ150""".splitlines()
+    assert P.pick_front_futures(lines) == "A01703"
 
 def _com_row(kind, code, std, name, tail="0USD미국달러"):
     return f"F{kind}{code:<9}{std:<12}{name:<32}" + "        " + tail

@@ -275,30 +275,29 @@ def theme_strength(theme_members, quotes, top=5):
 def pick_front_futures(lines):
     """지수선물 마스터(fo_idx_code_mts.mst, '|' 구분) 줄 목록 → 코스피200 선물 최근월물 단축코드.
 
-    컬럼: 상품종류|단축코드|표준코드|한글종목명|ATM구분|행사가|월물구분코드|기초자산단축코드|기초자산명
-    옵션·스프레드·미니를 빼고, 남은 코스피200 선물 중 최근월(가장 이른 만기)을 고른다.
+    실제 형식(2026-12-16 확인):
+      1|A01703|KR4A01730006|F 202703| |00000.00|1|2001|KOSPI200
+      상품종류|단축코드|표준코드|종목명|ATM|행사가|월물구분(1=최근월)|기초자산코드|기초자산명
+    미니(B|미니F …)·변동성(7|변동성F …)·코스닥150(3|코스닥150F …)은 종목명이 'F '로 시작하지 않아 빠진다.
     """
     cands = []
     for ln in lines:
         p = [x.strip() for x in ln.split("|")]
-        if len(p) < 4:
+        if len(p) < 9:
             continue
-        name = p[3]
-        up = name.upper()
-        toks = f" {up} "
-        if " F " not in toks or " SP " in toks or "미니" in name or "MINI" in up:
+        name, under = p[3], p[8].upper().replace(" ", "")
+        if under != "KOSPI200" or not name.upper().startswith("F "):
             continue
-        if not ("KOSPI200" in up.replace(" ", "") or "코스피200" in name.replace(" ", "")):
-            continue
-        cands.append((name, p[1]))
+        try:
+            order = int(p[6])
+        except ValueError:
+            order = 99
+        digits = "".join(ch for ch in name if ch.isdigit())
+        cands.append((order, digits, p[1]))
     if not cands:
         return None
-    # 이름 끝의 YYYYMM/YYMM 숫자가 작을수록 근월물
-    def month_key(c):
-        digits = "".join(ch for ch in c[0] if ch.isdigit())
-        return digits[-6:] if digits else "999999"
-    cands.sort(key=month_key)
-    return cands[0][1]
+    cands.sort()
+    return cands[0][2]
 
 
 def pick_usd_futures(lines):
