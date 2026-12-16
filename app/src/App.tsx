@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './components/auth/AuthProvider';
 import MobileApp from './components/mobile/MobileApp';
 import LoginPage from './components/auth/LoginPage';
+import ResetPasswordPage, { readResetToken } from './components/auth/ResetPasswordPage';
 import Header from './components/layout/Header';
 import LeftPanel from './components/layout/LeftPanel';
 import CenterPanel from './components/layout/CenterPanel';
@@ -158,9 +159,16 @@ function AppContent() {
 }
 
 function App() {
+  // 비밀번호 재설정 링크(#reset=…)로 들어오면 로그인 여부와 상관없이 재설정 화면을 먼저 보여 준다
+  const [resetToken, setResetToken] = useState(readResetToken);
+  useEffect(() => {
+    const onHash = () => { const t = readResetToken(); if (t) setResetToken(t); };   // 이미 열려 있는 앱에서 링크를 누른 경우
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   return (
     <AuthProvider>
-      <AppContent />
+      {resetToken ? <ResetPasswordPage key={resetToken} token={resetToken} onDone={() => setResetToken(null)} /> : <AppContent />}
     </AuthProvider>
   );
 }

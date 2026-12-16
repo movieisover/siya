@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useAuth } from './AuthProvider';
 
 export default function LoginPage() {
+  const styles = authStyles;
   const { signIn, signUp } = useAuth();
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
@@ -126,13 +127,16 @@ export default function LoginPage() {
           >
             {loading ? '처리 중...' : isSignUp ? '가입하기' : '로그인'}
           </button>
+          {!isSignUp && (
+            <p style={styles.hint}>비밀번호를 잊으셨으면 관리자에게 재설정 링크를 요청해 주세요.</p>
+          )}
         </form>
       </div>
     </div>
   );
 }
 
-const styles: Record<string, React.CSSProperties> = {
+export const authStyles: Record<string, React.CSSProperties> = {
   container: {
     height: '100vh',
     display: 'flex',
@@ -230,6 +234,19 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 600,
     cursor: 'pointer',
     marginTop: 8,
+  },
+  hint: {
+    margin: 0,
+    textAlign: 'center',
+    fontSize: 12,
+    color: '#8b8fa3',
+  },
+  linkButton: {
+    border: 'none',
+    background: 'transparent',
+    color: '#8b8fa3',
+    fontSize: 13,
+    cursor: 'pointer',
   },
   buttonDisabled: {
     opacity: 0.6,

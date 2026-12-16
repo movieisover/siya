@@ -79,6 +79,7 @@
 - 재무 분기: `python src/data/collectors/collect_quarterly.py --quarters 2026Q3` (시즌 증분 — 기본) / 인자 없음=최근 2년 전체 / `--years 2023 2024` 백필 / `--resume` 한도분할만 / `--dry-run` 대상 조합만 확인
 - TTM: `python src/data/collectors/compute_ttm.py`
 - 환율 수동: `python src/data/collectors/collect_fx.py --days 10`
+- 회원 비밀번호 재설정 링크: `python src/admin/make_reset_link.py 이메일` (1회용·1시간, 본인에게만 직접 전달 — 메일 발송 없음)
 
 ## 현재 상태 (2026-12)
 - 앱 라이브(stocksiya.com), 데이터 파이프라인 자동 운영 중.
