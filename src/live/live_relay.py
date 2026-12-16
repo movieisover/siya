@@ -44,6 +44,55 @@ import kis_api                        # noqa: E402  (토큰 공유·REST 호출�
 from utils import get_supabase        # noqa: E402
 import kis_live_parse as P            # noqa: E402
 
+# ── KIS REST: 여러 스레드가 동시에 호출해도 '시작 간격'만 지키는 제한기 + 토큰 캐시 ──
+# kis_api.kis_get 은 호출마다 DB에서 토큰을 읽고(왕복 지연) 전역 변수로 간격을 재서 스레드 안전하지 않다.
+# 12-16 장중 실측: 순차 호출 시 응답 0.5~0.9초 → 한 바퀴 88초. 동시 3개 + 토큰 캐시로 해결.
+class _StartLimiter:
+    def __init__(self, interval):
+        self.interval = interval
+        self.lock = threading.Lock()
+        self.next_at = 0.0
+
+    def wait(self):
+        with self.lock:
+            now = time.time()
+            start = max(now, self.next_at)
+            self.next_at = start + self.interval
+        delay = start - time.time()
+        if delay > 0:
+            time.sleep(delay)
+
+
+_LIMIT = None
+_orig_kis_get = kis_api.kis_get
+_orig_get_token = kis_api.get_access_token
+_tok = {"v": None, "t": 0.0}
+_tok_lock = threading.Lock()
+
+
+def _cached_token():
+    with _tok_lock:
+        if _tok["v"] and time.time() - _tok["t"] < 600:
+            return _tok["v"]
+        v = _orig_get_token()
+        if v:
+            _tok.update(v=v, t=time.time())
+        return v
+
+
+def _limited_kis_get(endpoint, tr_id, params):
+    _LIMIT.wait()
+    return _orig_kis_get(endpoint, tr_id, params)
+
+
+def install_rest_limiter(interval):
+    global _LIMIT
+    _LIMIT = _StartLimiter(interval)
+    kis_api._MIN_INTERVAL = 0            # 간격은 _StartLimiter 가 지킨다
+    kis_api.get_access_token = _cached_token
+    kis_api.kis_get = _limited_kis_get
+
+
 KST = timezone(timedelta(hours=9))
 WS_URL = "ws://ops.koreainvestment.com:21000/tryitout"
 FUTURES_MASTER_URL = "https://new.real.download.dws.co.kr/common/master/fo_idx_code_mts.mst.zip"
@@ -60,11 +109,12 @@ CLOSE_AT = (15, 40)            # 장 마감(15:30) + 동시호가 반영 여유
 # REST 호출 간격(초). KIS 실전 한도는 초당 약 20건 — daily_update(0.4초)와 겹쳐도 합계 초당 10건 안쪽.
 REST_INTERVAL = float(os.getenv("LIVE_REST_INTERVAL", "0.12"))   # 12-16 실측: 0.25초에서 한 바퀴 69초(응답 지연 포함) → 0.12초
 SWEEP = os.getenv("LIVE_SWEEP", "1") != "0"      # 전 종목 장중 순회 (테마·스크리너 장중 시세용)
+SWEEP_WORKERS = int(os.getenv("LIVE_SWEEP_WORKERS", "3"))   # 전 종목 순회 동시 호출 수
 
 BROADCAST_EVERY = 1.0          # 초
 DB_EVERY = 5.0
 WATCHLIST_EVERY = 30.0
-VERSION = "2026-12-16c"
+VERSION = "2026-12-16d"
 
 
 def now_kst():
@@ -269,11 +319,6 @@ class RestWorker(threading.Thread):
         self.themes = {}
         self.theme_quotes = {}
         self.next = {}
-        self.all_codes = []
-        self.sweep_pos = 0
-        self.sweep_started = None
-        self.sweep_sec = None           # 직전 한 바퀴 소요(초)
-        self.sweep_rounds = 0
 
     def due(self, name, every):
         t = time.time()
@@ -286,32 +331,12 @@ class RestWorker(threading.Thread):
         while not self.stop.is_set():
             try:
                 self.tick()
-                if SWEEP:
-                    self.sweep_step()
             except Exception as e:
                 S.errors += 1
                 log(f"⚠️ REST 오류: {e.__class__.__name__}: {e}")
                 traceback.print_exc()
                 time.sleep(3)
-            time.sleep(0.02 if SWEEP else 0.2)
-
-    def sweep_step(self):
-        """전 종목을 30종목씩 순회 (한 번에 1회 호출 — 예약 작업 사이사이에 끼워 넣는다)"""
-        if not self.all_codes or self.due("codes_reload", 3600):
-            self.all_codes = self.sink.load_all_codes()
-            log(f"전 종목 순회 대상 {len(self.all_codes)}개")
-        if not self.all_codes:
-            return
-        if self.sweep_pos == 0:
-            self.sweep_started = time.time()
-        chunk = self.all_codes[self.sweep_pos:self.sweep_pos + 30]
-        S.put_sweep(rest_multprice(chunk))
-        self.sweep_pos += 30
-        if self.sweep_pos >= len(self.all_codes):
-            self.sweep_pos = 0
-            self.sweep_rounds += 1
-            self.sweep_sec = round(time.time() - self.sweep_started, 1)
-            S.sweep_sec, S.sweep_rounds = self.sweep_sec, self.sweep_rounds
+            time.sleep(0.2)
 
     def tick(self):
         # 지수 (5초)
@@ -396,7 +421,7 @@ class RestWorker(threading.Thread):
                 S.put_market("movers", res)
 
         # 테마 강약 (60초): 시야 기본 테마 종목 시세 → 테마 평균 등락률
-        if (not SWEEP or self.sweep_rounds > 0) and self.due("themes", 60):   # 첫 순회가 끝난 뒤부터
+        if (not SWEEP or S.sweep_rounds > 0) and self.due("themes", 60):   # 첫 순회가 끝난 뒤부터
             if not self.themes or self.due("theme_reload", 600):
                 self.themes = self.sink.load_themes()
             if not SWEEP:   # 전 종목 순회를 끈 경우에만 테마 종목을 따로 조회
@@ -413,6 +438,44 @@ class RestWorker(threading.Thread):
 # ─────────────────────────────────────────────────────────────────────────────
 # KIS 웹소켓
 # ─────────────────────────────────────────────────────────────────────────────
+class SweepWorker(threading.Thread):
+    """전 종목 장중 순회: 30종목/콜을 동시 SWEEP_WORKERS 개씩. 간격은 _StartLimiter 공용."""
+
+    def __init__(self, sink):
+        super().__init__(daemon=True)
+        self.sink = sink
+        self.stop = threading.Event()
+        self.codes = []
+        self.loaded_at = 0.0
+
+    def run(self):
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        with ThreadPoolExecutor(max_workers=SWEEP_WORKERS) as pool:
+            while not self.stop.is_set():
+                try:
+                    if not self.codes or time.time() - self.loaded_at > 3600:
+                        self.codes = self.sink.load_all_codes()
+                        self.loaded_at = time.time()
+                        log(f"전 종목 순회 대상 {len(self.codes)}개 (동시 {SWEEP_WORKERS})")
+                    t0 = time.time()
+                    chunks = [self.codes[i:i + 30] for i in range(0, len(self.codes), 30)]
+                    futs = [pool.submit(rest_multprice, c) for c in chunks]
+                    for f in as_completed(futs):
+                        if self.stop.is_set():
+                            break
+                        try:
+                            S.put_sweep(f.result())
+                        except Exception as e:
+                            S.errors += 1
+                            log(f"⚠️ 순회 조회 오류: {e.__class__.__name__}")
+                    S.sweep_sec = round(time.time() - t0, 1)
+                    S.sweep_rounds += 1
+                except Exception as e:
+                    S.errors += 1
+                    log(f"⚠️ 순회 오류: {e.__class__.__name__}: {e}")
+                    time.sleep(5)
+
+
 def get_approval_key():
     r = requests.post("https://openapi.koreainvestment.com:9443/oauth2/Approval", timeout=(5, 15),
                       json={"grant_type": "client_credentials", "appkey": kis_api.APP_KEY,
@@ -595,6 +658,9 @@ async def main_async(args):
 
     rest = RestWorker(sink, find_futures_code(), find_usd_futures_code())
     rest.start()
+    sweep = SweepWorker(sink)
+    if SWEEP:
+        sweep.start()
     ws_task = asyncio.create_task(ws.run(stop))
 
     last_db = last_watch = 0.0
@@ -636,6 +702,7 @@ async def main_async(args):
 
     stop.set()
     rest.stop.set()
+    sweep.stop.set()
     st = status_payload(ws); st["ws_connected"] = False; st["stopped"] = True
     S.put_market("status", st)
     q2, m2 = S.take("db")
@@ -667,8 +734,8 @@ def main():
             log(f"장 시작 대기 중… ({OPEN_AT[0]:02d}:{OPEN_AT[1]:02d} 시작)")
             time.sleep(30)
 
-    kis_api._MIN_INTERVAL = REST_INTERVAL     # 이 프로세스의 REST 호출 간격
-    log(f"시야 실시간 중계 시작 (v{VERSION}) — REST {1 / REST_INTERVAL:.1f}건/초, 전 종목 순회 {'켜짐' if SWEEP else '꺼짐'}")
+    install_rest_limiter(REST_INTERVAL)       # 스레드 공용 시작 간격 + 토큰 캐시
+    log(f"시야 실시간 중계 시작 (v{VERSION}) — REST {1 / REST_INTERVAL:.1f}건/초, 전 종목 순회 {'동시 ' + str(SWEEP_WORKERS) if SWEEP else '꺼짐'}")
     asyncio.run(main_async(args))
 
 
