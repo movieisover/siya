@@ -1,0 +1,5 @@
+# 시야 실시간 중계(src/live/live_relay.py) 서버 전용 최소 패키지
+websockets>=12.0
+requests>=2.31
+supabase>=2.0
+python-dotenv>=1.0

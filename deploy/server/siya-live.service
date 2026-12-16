@@ -1,0 +1,15 @@
+[Unit]
+Description=Siya live dashboard relay (KIS realtime -> Supabase)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/deploy/server/run_live.sh
+# 장중에 비정상 종료되면 30초 뒤 다시 시작 (15:40 정상 종료는 재시작하지 않음)
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=20
+

@@ -7,6 +7,7 @@
 - **화면별 로직·점수 계산식**: `docs/로직.md` — 프론트엔드 로직·점수 작업 전에 읽는다.
 - **DB 스키마**: `docs/schema.sql` — 테이블·RLS 구조.
 - **모바일 레이아웃**: `docs/CLAUDE_MOBILE.md` — 모바일 관련 세션 시작 시 먼저 읽는다.
+- **서버 중계 설치**: `docs/서버_중계_설치.md` — AWS Lightsail 서울 서버에 중계 프로그램 설치·운영.
 - **향후 로드맵·보류 작업**: `docs/roadmap.md` — 실시간 데이터 3단계 로드맵, 미착수 최적화.
 - **회사 보고서·사업개요서**: `docs/business/` — 실시간 대시보드·유튜브 송출 검토 보고서(PDF), 시야 사업개요서(PPT·PDF, 생성 스크립트). 작성 경위는 progress.md 2026-12-14.
 - **시야트레이더 연계**: `docs/핸드오프_*.md` / `docs/회신_*.md` — 별도 자동매매 프로젝트에 재무 데이터를 공급하는 작업의 요구·회신 기록.
@@ -42,7 +43,7 @@
 ## 데이터 파이프라인
 - **매일 16:00** `daily-update.yml` → `daily_update.py` 6단계: ①시세(KIS 일봉) ②PER/PBR 재계산 ②b 우선주 재무 복사 ③RSI/MACD ④수급(KIS) ⑤~~환율~~(제거 — 핵심규칙 9) ⑥종목상태(KIS). 전종목 순차 호출이라 ~3h20m, `timeout-minutes: 330`.
 - **공시** `collect-disclosures.yml` 평일 4회 → `collect_disclosures.py`(최근 3영업일 재수집·DART 재시도).
-- **실시간 대시보드(장중)** 집 PC 작업 스케줄러(`setup_live_task.ps1`, 창 없음) → `src/live/live_relay.py`: KIS 웹소켓(종목 39 + 프로그램매매 2 = 한도 41) + REST(달러선물 5초, **전 종목 장중 순회 ~12초**(동시 3) — 기존 화면 장중 가격·PER·PBR, 점수·필터는 종가) → Supabase Broadcast `siya:live` + `live_quotes`/`live_market`. 화면 = 헤더 '실시간' 탭. **허용 회원(`live_members`, 7명)만** — `is_live_member()`로 DB가 막음. 외부 공개는 코스콤 계약 필요.
+- **실시간 대시보드(장중)** 집 노트북 작업 스케줄러(`setup_live_task.ps1`) → **서울 클라우드 서버로 이전 예정**(`deploy/server/`, 안내 `docs/서버_중계_설치.md`, systemd 평일 08:35·시작 전 git pull) → `src/live/live_relay.py`: KIS 웹소켓(종목 39 + 프로그램매매 2 = 한도 41) + REST(달러선물 5초, **전 종목 장중 순회 ~12초**(동시 3) — 기존 화면 장중 가격·PER·PBR, 점수·필터는 종가) → Supabase Broadcast `siya:live` + `live_quotes`/`live_market`. 화면 = 헤더 '실시간' 탭. **허용 회원(`live_members`, 7명)만** — `is_live_member()`로 DB가 막음. 외부 공개는 코스콤 계약 필요.
 - **배당** `collect-dividends.yml` 주1회 → `collect_dividend_schedule.py`(+`collect_dividends_kis.py`).
 - **환율** 로컬 `run_fx.bat`(Windows 작업 스케줄러) → `collect_fx.py`. (GitHub 아님 — 핵심규칙 9)
 - **재무(수동·시즌별)**: `collect_financials.py`(연간 FY) · `collect_quarterly.py`(분기 누적) · `compute_ttm.py`(TTM) · `backfill_settle_month.py`(결산월). 공용 추출 `financials_common.py`.

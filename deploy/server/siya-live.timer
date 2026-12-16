@@ -1,0 +1,9 @@
+[Unit]
+Description=Start Siya live relay on weekdays 08:35 KST
+
+[Timer]
+OnCalendar=Mon..Fri 08:35 Asia/Seoul
+Persistent=true
+
+[Install]
+WantedBy=timers.target
