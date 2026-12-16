@@ -26,6 +26,9 @@ const eok = (mil: number | null | undefined) => (mil == null ? '—' : `${mil > 
 /** 원 → 억원 (종목 거래대금) */
 const wonEok = (won: number | null | undefined) => (won == null ? '—' : `${fmt(won / 1e8)}억`);
 
+/** 거래량 — 모바일 두 줄 표시용 축약 (1만 주 이상은 만 단위) */
+const volShort = (v: number | null | undefined) => (v == null ? '—' : v >= 10_000 ? `${fmt(v / 10_000)}만주` : `${fmt(v)}주`);
+
 function ago(iso: string | null | undefined, now: number) {
   if (!iso) return null;
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
@@ -53,6 +56,8 @@ function useFlash(value: number | null | undefined) {
 function QuoteRow({ name, code, q, selected, onClick }: { name: string; code: string; q?: LiveQuote; selected: boolean; onClick: () => void }) {
   const flash = useFlash(q?.price);
   const t = tone(q?.change_rate);
+  const diff = q?.change == null ? '—' : `${q.change > 0 ? '▲' : q.change < 0 ? '▼' : ''}${fmt(Math.abs(q.change))}`;
+  // .live-sub = 모바일 전용 둘째 줄 (현재가 아래 전일대비, 거래대금 아래 거래량). PC 는 별도 칸이 있어 숨긴다.
   return (
     <tr className={`live-row ${selected ? 'selected' : ''}`} onClick={onClick}>
       <td className="live-name">
@@ -60,11 +65,11 @@ function QuoteRow({ name, code, q, selected, onClick }: { name: string; code: st
         <span className="live-code">{code}</span>
         {q?.source === 'rest' && <span className="live-badge" title="실시간 등록 한도 초과로 2~3초 간격 조회">조회</span>}
       </td>
-      <td className={`num ${t} ${flash}`}>{fmt(q?.price)}</td>
-      <td className={`num ${t}`}>{q?.change == null ? '—' : `${q.change > 0 ? '▲' : q.change < 0 ? '▼' : ''}${fmt(Math.abs(q.change))}`}</td>
+      <td className={`num ${t} ${flash}`}>{fmt(q?.price)}<span className="live-sub">{diff}</span></td>
+      <td className={`num ${t}`}>{diff}</td>
       <td className={`num ${t}`}>{rate(q?.change_rate)}</td>
       <td className="num dim">{fmt(q?.volume)}</td>
-      <td className="num dim">{wonEok(q?.trade_value)}</td>
+      <td className="num dim">{wonEok(q?.trade_value)}<span className="live-sub">{volShort(q?.volume)}</span></td>
     </tr>
   );
 }
@@ -287,7 +292,7 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
             <div className="live-table-wrap">
               <table className="live-table">
                 <thead>
-                  <tr><th>종목</th><th>현재가</th><th>전일대비</th><th>등락률</th><th>거래량</th><th>거래대금</th></tr>
+                  <tr><th>종목</th><th>현재가<span className="live-sub">전일대비</span></th><th>전일대비</th><th>등락률</th><th>거래량</th><th>거래대금<span className="live-sub">거래량</span></th></tr>
                 </thead>
                 <tbody>
                   {wl.items.map((it) => (

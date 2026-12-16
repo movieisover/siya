@@ -165,6 +165,7 @@
   .live-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
+.live-sub { display: none; }   /* 모바일 전용 둘째 줄 */
 .live-editor .dim { color: var(--color-text-secondary); }
 
 /* ── 모바일 실시간 탭: 한 줄로 쌓고 화면 전체를 스크롤 ── */
@@ -183,14 +184,21 @@
 .mobile-app .live-table th { position: static; }
 .mobile-app .live-table th, .mobile-app .live-row td { padding-left: 4px; padding-right: 4px; }
 .mobile-app .live-row td { padding-top: 10px; padding-bottom: 10px; }
-/* 좁은 화면: 전일대비·거래량 숨김 (종목 · 현재가 · 등락률 · 거래대금) */
+/* 증권사 앱처럼 두 줄 칸: 현재가/전일대비 · 등락률 · 거래대금/거래량 (PC 의 전일대비·거래량 칸은 숨김) */
 .mobile-app .live-table th:nth-child(3), .mobile-app .live-table td:nth-child(3),
 .mobile-app .live-table th:nth-child(5), .mobile-app .live-table td:nth-child(5) { display: none; }
-.mobile-app .live-name { white-space: normal; word-break: keep-all; flex-wrap: wrap; gap: 0 6px; }
+.mobile-app .live-sub { display: block; font-size: 11px; font-weight: 400; line-height: 1.35; }
+.mobile-app .live-table th .live-sub { font-size: 10px; }
+.mobile-app .live-row td:nth-child(6) { font-size: 12px; }
+.mobile-app .live-name .live-code { display: block; }
+.mobile-app .live-name { display: table-cell; white-space: normal; word-break: keep-all; }
 
-/* 작은 폰: 긴 종목명이 잘리지 않게 거래대금도 숨김 */
+/* 작은 폰: 네 칸이 모두 들어가게 글자·여백을 조금 줄인다 */
 @media (max-width: 389px) {
-  .mobile-app .live-table th:nth-child(6), .mobile-app .live-table td:nth-child(6) { display: none; }
+  .mobile-app .live-table { font-size: 12px; }
+  .mobile-app .live-row td.num:nth-child(2) { font-size: 13px; }
+  .mobile-app .live-row td:nth-child(6), .mobile-app .live-sub { font-size: 10.5px; }
+  .mobile-app .live-table th, .mobile-app .live-row td { padding-left: 2px; padding-right: 2px; }
 }
 
 @media (max-width: 767px) {
