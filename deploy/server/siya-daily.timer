@@ -1,0 +1,10 @@
+[Unit]
+Description=Start Siya daily update on weekdays 16:00 KST
+
+[Timer]
+OnCalendar=Mon..Fri 16:00 Asia/Seoul
+# 놓친 실행을 나중에 돌리지 않는다 — stock_status 스냅샷이 엉뚱한 날짜로 쌓이는 것 방지
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -7,7 +7,7 @@
 - **화면별 로직·점수 계산식**: `docs/로직.md` — 프론트엔드 로직·점수 작업 전에 읽는다.
 - **DB 스키마**: `docs/schema.sql` — 테이블·RLS 구조.
 - **모바일 레이아웃**: `docs/CLAUDE_MOBILE.md` — 모바일 관련 세션 시작 시 먼저 읽는다.
-- **서버 중계 설치**: `docs/서버_중계_설치.md` — AWS Lightsail 서울 서버에 중계 프로그램 설치·운영.
+- **서버 중계 설치**: `docs/서버_중계_설치.md` — AWS Lightsail 서울 서버에 중계·일일 수집 설치·운영.
 - **향후 로드맵·보류 작업**: `docs/roadmap.md` — 실시간 데이터 3단계 로드맵, 미착수 최적화.
 - **회사 보고서·사업개요서**: `docs/business/` — 실시간 대시보드·유튜브 송출 검토 보고서(PDF), 시야 사업개요서(PPT·PDF, 생성 스크립트). 작성 경위는 progress.md 2026-12-14.
 - **시야트레이더 연계**: `docs/핸드오프_*.md` / `docs/회신_*.md` — 별도 자동매매 프로젝트에 재무 데이터를 공급하는 작업의 요구·회신 기록.
@@ -43,9 +43,9 @@
 ## 데이터 파이프라인
 - **매일 16:00** `daily-update.yml` → `daily_update.py` 6단계: ①시세(KIS 일봉) ②PER/PBR 재계산 ②b 우선주 재무 복사 ③RSI/MACD ④수급(KIS) ⑤~~환율~~(제거 — 핵심규칙 9) ⑥종목상태(KIS). 전종목 순차 호출이라 ~3h20m, `timeout-minutes: 330`.
 - **공시** `collect-disclosures.yml` 평일 4회 → `collect_disclosures.py`(최근 3영업일 재수집·DART 재시도).
-- **실시간 대시보드(장중)** 집 노트북 작업 스케줄러(`setup_live_task.ps1`) → **서울 클라우드 서버로 이전 예정**(`deploy/server/`, 안내 `docs/서버_중계_설치.md`, systemd 평일 08:35·시작 전 git pull) → `src/live/live_relay.py`: KIS 웹소켓(종목 39 + 프로그램매매 2 = 한도 41) + REST(달러선물 5초, **전 종목 장중 순회 ~12초**(동시 3) — 기존 화면 장중 가격·PER·PBR, 점수·필터는 종가) → Supabase Broadcast `siya:live` + `live_quotes`/`live_market`. 화면 = 헤더 '실시간' 탭. **허용 회원(`live_members`, 7명)만** — `is_live_member()`로 DB가 막음. 외부 공개는 코스콤 계약 필요.
+- **실시간 대시보드(장중)** **AWS Lightsail 서울 서버 `siya-live`**(2026-12-16 이전, `deploy/server/`, 안내 `docs/서버_중계_설치.md`, systemd 평일 08:35·시작 전 git pull. 노트북 작업은 꺼 둔 예비 — **두 곳 동시 실행 금지**, 같은 앱키라 서로 끊는다) → `src/live/live_relay.py`: KIS 웹소켓(종목 39 + 프로그램매매 2 = 한도 41) + REST(달러선물 5초, **전 종목 장중 순회 ~12초**(동시 3) — 기존 화면 장중 가격·PER·PBR, 점수·필터는 종가) → Supabase Broadcast `siya:live` + `live_quotes`/`live_market`. 화면 = 헤더 '실시간' 탭. **허용 회원(`live_members`, 7명)만** — `is_live_member()`로 DB가 막음. 외부 공개는 코스콤 계약 필요.
 - **배당** `collect-dividends.yml` 주1회 → `collect_dividend_schedule.py`(+`collect_dividends_kis.py`).
-- **환율** 로컬 `run_fx.bat`(Windows 작업 스케줄러) → `collect_fx.py`. (GitHub 아님 — 핵심규칙 9)
+- **환율** 로컬 `run_fx.bat`(Windows 작업 스케줄러) → `collect_fx.py`. (GitHub 아님 — 핵심규칙 9) 서버 이전 예정(`run_daily.sh`에 포함).
 - **재무(수동·시즌별)**: `collect_financials.py`(연간 FY) · `collect_quarterly.py`(분기 누적) · `compute_ttm.py`(TTM) · `backfill_settle_month.py`(결산월). 공용 추출 `financials_common.py`.
 - **공용**: `kis_api.py`(토큰·호출·재시도), `utils.py`(Supabase 클라이언트).
 - ⚠️ daily_update는 매일 자동 실행 → **수집 로직 변경은 반드시 git push**해야 다음 실행에 반영된다.
@@ -67,8 +67,8 @@
 6. **누적형 테이블(`valuation`·`price_daily`) 조회에 DB `ORDER BY` 금물** → 전부 받아 Python에서 최신 선택. 대용량 정렬은 Supabase **statement timeout(57014)**로 daily_update를 즉사시킨다(`execute_with_retry`는 네트워크 오류만 재시도, 57014는 재시도 안 됨).
 7. **`collect_quarterly` 재개 = '대상 조합 전부 채움' 기준.** **새 분기 시즌은 `--quarters YYYYQn` 증분 수집**(새 분기 1개만, ~3,700콜·1일). 첫 실행에 `--resume` 금지, `--resume`은 한도 분할 이어받기(같은 대상셋, 예: `--quarters 2026Q3 --resume`)에만 쓴다. 인자 없는 전체 재실행은 과거 분기 재수집이 필요할 때만(컬럼 추가 백필 등). (2026 Q2 절반 누락 사고 교훈.)
 8. **로컬 Python 실행**: `conda activate siya`(`C:\Users\easte\.conda\envs\siya`) + `set PYTHONIOENCODING=utf-8`. 안 하면 진행 이모지(⏳✅)가 cp949로 크래시.
-9. **환율(ECOS)은 GitHub에서 못 받는다** — 클라우드(Azure) IP를 ECOS가 유해 IP로 차단(INFO-100). 로컬(한국 IP) `run_fx.bat`로만 수집. daily_update Step 5는 제거됨.
-10. **KIS 실시간/현재가는 클라우드에서 차단** — Edge Function·해외 IP라 KIS가 막는다. 배치(REST)만 가능. 실시간은 한국 서버 필요(`docs/roadmap.md`).
+9. **환율(ECOS)은 GitHub에서 못 받는다** — 클라우드(Azure) IP를 ECOS가 유해 IP로 차단(INFO-100). 로컬(한국 IP) 또는 AWS 서울 서버(2026-12-16 접속 확인)에서만 수집. daily_update Step 5는 제거됨.
+10. **KIS 실시간/현재가는 해외 IP에서 차단** — Edge Function 등. 배치(REST)만 가능. **AWS 서울 리전은 허용**(2026-12-16 웹소켓·REST 확인).
 11. **`stock_status`는 판정하지 않고 KIS 원값만 저장**. `iscd_stat_cls_code=51`(관리) ≠ `mang_issu_cls_code=Y` — 거래정지(58)면 51이 덮이니 **두 필드를 따로** 봐야 관리종목을 안 놓친다.
 12. **점수·UI 문자열은 DB에 저장 안 함** — 원본값만 저장하고 점수는 앱에서 계산.
 13. **`range()` 페이지네이션엔 반드시 PK 정렬(`.order('id')` 등)**. 정렬 없는 range()는 페이지마다 순서가 달라져 행이 **중복·누락**된다(2026-11-19 compute_ttm이 2025Q3 2,582행 중 2,147만 로드 → TTM 420종목 오폴백). PK 정렬은 인덱스라 가볍다 — 규칙 6(대용량 `trade_date` 정렬 금지)과 별개.
@@ -82,10 +82,12 @@
 
 ## 현재 상태 (2026-12)
 - 앱 라이브(stocksiya.com), 데이터 파이프라인 자동 운영 중.
-- **▶ 다음 섹션 작업 순서 (동철님 지정, 2026-12-16)**
-  1. **AWS Lightsail 서울 서버로 중계 이전** — `docs/서버_중계_설치.md`. 크롬으로 시야가 진행, 비밀번호·인증코드·카드·`.env` 키 입력과 "인스턴스 생성"(요금 발생) 승인은 동철님. 점검 성공 → 노트북 작업 스케줄러 해제 → 서버 시작 → DB로 확인. KIS 차단 시 서버 삭제 후 회사 PC안.
-  2. 이후: 며칠 안정화 확인 → 장 마감 종가를 중계가 `price_daily`에 바로 저장(`docs/roadmap.md`) · 모바일 장중 시세 · 보류분(12/11·12/02 valuation 2행, 해외선물 시세료 결정).
-- **2026-12-16 실시간 A안 가동**: 집 PC 중계(`src/live/`) + 헤더 '실시간' 탭 + 기존 화면 장중 가격(허용 회원 7명). 첫날 실측·수정 내역은 `docs/progress.md` 맨 위. 다음 예정: 며칠 안정화 확인 후 장 마감 종가를 중계가 `price_daily`에 바로 저장(`docs/roadmap.md`), 모바일 장중 시세.
+- **▶ 이어서 할 일 (2026-12-16 저녁 기준)** — 상세는 `docs/progress.md` 맨 위
+  1. **12/17 09시 이후**: 서버 중계 첫 장중 확인(`live_market` status·`live_quotes` 갱신 시각, 서버 로그). 문제면 노트북 작업 `Enable-ScheduledTask "Siya Live Relay"`로 복귀(서버 타이머부터 끄고).
+  2. 확인되면 **일일 수집·환율을 서버에 설치** — `.env`에 `ECOS_API_KEY` 추가(동철님) → `setup_daily.sh` → 16:00 첫 실행. GitHub 예약은 하루 이틀 예비로 병행, 결과가 맞으면 cron 제거(수동 버튼은 유지)·노트북 `run_fx.bat` 끄기.
+  3. AWS 예산 알림 설정 · 결제 카드를 법인카드로 변경(동철님, 12월 안) · 며칠 뒤 메모리 보고 5달러 요금제 가능 여부 검토.
+  4. 이후: 장 마감 종가를 중계가 `price_daily`에 바로 저장(`docs/roadmap.md`) · 모바일 장중 시세 · 보류분(12/11·12/02 valuation 2행, 해외선물 시세료 결정).
+- **2026-12-16 실시간 A안 가동**: 중계(`src/live/`, 당일은 노트북) + 헤더 '실시간' 탭 + 기존 화면 장중 가격(허용 회원 7명). 첫날 실측·수정 내역은 `docs/progress.md` 맨 위. 다음 예정: 며칠 안정화 확인 후 장 마감 종가를 중계가 `price_daily`에 바로 저장(`docs/roadmap.md`), 모바일 장중 시세.
 - 최근 작업: 재무 확장 **B-1**(총이익성·Piotroski F-score 원자료 6컬럼) + **B-3**(2023~24 분기 백필), 배제게이트 **B-2**(종목상태 스냅샷), daily_update 안정화(타임아웃 330분·57014 수정·ECOS 로컬화).
 - 연계: **시야트레이더**(별도 자동매매 프로젝트)에 재무 원자료 공급 — `docs/핸드오프_*`/`docs/회신_*`.
 - 미착수: daily_update 병렬화(3h20m 단축, KIS 앱키 정지 위험으로 신중히), `update_valuation` 종목별 개별 쿼리 일괄화 → `docs/roadmap.md`.

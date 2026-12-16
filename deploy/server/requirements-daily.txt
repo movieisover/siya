@@ -1,0 +1,7 @@
+# 시야 일일 수집(daily_update.py·collect_fx.py) 서버 전용 패키지 — daily-update.yml 의 pip install 목록과 동일하게 유지
+finance-datareader
+pandas
+numpy
+python-dotenv
+supabase
+requests

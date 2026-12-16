@@ -1,0 +1,12 @@
+[Unit]
+Description=Siya daily data update (KIS REST, ECOS -> Supabase)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/deploy/server/run_daily.sh
+# 정상 약 3시간 20분. GitHub 와 같은 330분에서 강제 종료 (다음 날 실행과 겹침 방지)
+TimeoutStartSec=330min
