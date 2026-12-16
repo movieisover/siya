@@ -170,7 +170,7 @@ export default function CenterPanel({ mode, selectedThemeId, selectedStockCode, 
       <div className="section-title">
         {title}
         {intradayTag && (
-          <span className="intraday-tag" title="가격·등락률·PER·PBR·배당은 장중 값(약 30~40초 간격). 점수와 필터는 종가 기준입니다.">
+          <span className="intraday-tag" title="가격·등락률·PER·PBR·배당은 장중 값(약 10~30초 지연). 점수와 필터는 종가 기준입니다.">
             ● {intradayTag}
           </span>
         )}
