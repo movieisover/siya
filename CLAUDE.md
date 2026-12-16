@@ -78,8 +78,9 @@
 - TTM: `python src/data/collectors/compute_ttm.py`
 - 환율 수동: `python src/data/collectors/collect_fx.py --days 10`
 
-## 현재 상태 (2026-11)
+## 현재 상태 (2026-12)
 - 앱 라이브(stocksiya.com), 데이터 파이프라인 자동 운영 중.
+- **2026-12-16 실시간 A안 가동**: 집 PC 중계(`src/live/`) + 헤더 '실시간' 탭 + 기존 화면 장중 가격(허용 회원 7명). 첫날 실측·수정 내역은 `docs/progress.md` 맨 위. 다음 예정: 며칠 안정화 확인 후 장 마감 종가를 중계가 `price_daily`에 바로 저장(`docs/roadmap.md`), 모바일 장중 시세.
 - 최근 작업: 재무 확장 **B-1**(총이익성·Piotroski F-score 원자료 6컬럼) + **B-3**(2023~24 분기 백필), 배제게이트 **B-2**(종목상태 스냅샷), daily_update 안정화(타임아웃 330분·57014 수정·ECOS 로컬화).
 - 연계: **시야트레이더**(별도 자동매매 프로젝트)에 재무 원자료 공급 — `docs/핸드오프_*`/`docs/회신_*`.
 - 미착수: daily_update 병렬화(3h20m 단축, KIS 앱키 정지 위험으로 신중히), `update_valuation` 종목별 개별 쿼리 일괄화 → `docs/roadmap.md`.
