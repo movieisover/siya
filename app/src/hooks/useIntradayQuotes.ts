@@ -6,7 +6,7 @@ import type { StockListItem } from '../types/stock';
 /**
  * 장중 시세 덧입히기 (허용 회원만 — live_quotes 는 is_live_member() 가 막는다)
  *
- * 집 PC 중계 프로그램이 장중 전 종목을 약 10~20초마다 live_quotes 에 쓰고, 화면은 10초마다 가져온다.
+ * 서울 서버 중계 프로그램이 장중 전 종목을 약 10~20초마다 live_quotes 에 쓰고, 화면은 10초마다 가져온다.
  * 오늘(KST) 갱신된 값만 쓰고, 없으면 기존 종가 데이터를 그대로 둔다.
  * PER·PBR·배당수익률은 이익·자본·배당이 고정이라 가격 비율로 다시 계산한다:
  *   PER_장중 = PER_종가 × 장중가 / 종가 (PBR 동일), 배당수익률 = 종가기준 × 종가 / 장중가
@@ -65,9 +65,12 @@ export function useIntradayQuotes(codes: string[]) {
     };
     load();
     const t = setInterval(load, REFRESH_MS);
+    const onVisible = () => { if (!document.hidden) load(); };   // 폰에서 앱을 다시 열면 바로 갱신
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       alive = false;
       clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [allowed, key]);
 

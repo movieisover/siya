@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase';
  * - 처음 열 때: live_quotes / live_market 스냅샷 조회
  * - 이후: private Broadcast 채널 'siya:live' 로 1초마다 바뀐 값만 수신
  * - 보조: 15초마다 스냅샷 재조회 (브로드캐스트가 끊겨도 화면이 멈추지 않게)
- * 데이터는 집 PC의 중계 프로그램(src/live/live_relay.py)이 장중에만 보낸다.
+ * 데이터는 서울 서버의 중계 프로그램(src/live/live_relay.py)이 장중에만 보낸다.
  */
 
 export interface LiveQuote {
@@ -86,7 +86,9 @@ export function useLiveData(codes: string[]) {
   useEffect(() => {
     loadSnapshot();
     const t = setInterval(loadSnapshot, 15000);
-    return () => clearInterval(t);
+    const onVisible = () => { if (!document.hidden) loadSnapshot(); };   // 폰에서 앱을 다시 열면 바로 갱신
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
   }, [loadSnapshot, codesKey]);
 
   // 환율: 실시간 소스가 없어 최근 매매기준율(일간)을 표시

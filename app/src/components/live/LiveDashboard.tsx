@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import { useLiveData, type LiveQuote, type RankItem, type InvestorSnap } from '../../hooks/useLiveData';
 import { useLiveWatchlist, LIVE_MAX } from '../../hooks/useLiveWatchlist';
@@ -11,7 +12,7 @@ import './live.css';
  */
 
 interface Props {
-  onStockSelect: (code: string) => void;
+  onStockSelect: (code: string, name?: string) => void;
   selectedCode: string | null;
 }
 
@@ -120,7 +121,8 @@ function WatchEditor({ wl, onClose }: { wl: ReturnType<typeof useLiveWatchlist>;
   }, [q]);
   const full = wl.items.length >= LIVE_MAX;
 
-  return (
+  // body 에 직접 렌더 — iOS 는 스크롤 영역 안의 position:fixed 가 탭바에 가린다 (Tooltip 과 같은 이유)
+  return createPortal(
     <div className="live-editor-backdrop" onClick={onClose}>
       <div className="live-editor" onClick={(e) => e.stopPropagation()}>
         <div className="live-editor-head">
@@ -162,7 +164,8 @@ function WatchEditor({ wl, onClose }: { wl: ReturnType<typeof useLiveWatchlist>;
           여러 사람이 고른 종목의 합이 {LIVE_MAX}개를 넘으면, 많이 고른 종목부터 실시간으로 받고 나머지는 2~3초 간격 조회로 채웁니다.
         </p>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -210,7 +213,7 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
       {/* 상태 줄 */}
       <div className="live-statusbar">
         <span className={`live-dot ${alive ? 'on' : 'off'}`} />
-        <strong>{alive ? '실시간 수신 중' : st?.stopped ? '장 종료 — 마지막 값 표시' : '중계 대기 (집 PC 중계 프로그램 미실행)'}</strong>
+        <strong>{alive ? '실시간 수신 중' : st?.stopped ? '장 종료 — 마지막 값 표시' : '중계 대기 (평일 08:40부터 연결)'}</strong>
         {alive && st && (
           <>
             <span className="dim">체결 지연 {st.lag_sec == null ? '—' : `${st.lag_sec.toFixed(1)}초`}</span>
@@ -289,7 +292,7 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
                 <tbody>
                   {wl.items.map((it) => (
                     <QuoteRow key={it.stock_code} name={it.stock_name} code={it.stock_code} q={quotes[it.stock_code]}
-                      selected={selectedCode === it.stock_code} onClick={() => onStockSelect(it.stock_code)} />
+                      selected={selectedCode === it.stock_code} onClick={() => onStockSelect(it.stock_code, it.stock_name)} />
                   ))}
                 </tbody>
               </table>

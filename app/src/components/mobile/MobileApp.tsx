@@ -7,23 +7,27 @@ import MobileWatchlistView from './MobileWatchlistView';
 import MobileStockDetail from './MobileStockDetail';
 import MobileInstallGuide, { type BeforeInstallPromptEvent } from './MobileInstallGuide';
 import MobileSearch from './MobileSearch';
+import LiveDashboard from '../live/LiveDashboard';
 import DisclosureTab from '../stock-detail/DisclosureTab';
 import HelpPage from '../common/HelpPage';
 import { useAuth } from '../auth/AuthProvider';
+import { useLiveAccess } from '../../hooks/useLiveAccess';
 import type { AppMode } from '../../App';
 import '../../mobile.css';
 
-export type MobileTab = 'theme' | 'screener' | 'watchlist' | 'disclosure';
+export type MobileTab = 'theme' | 'screener' | 'watchlist' | 'disclosure' | 'live';
 
 const TAB_MODE_MAP: Record<MobileTab, AppMode> = {
   theme:      'theme',
   screener:   'screener',
   watchlist:  'watchlist',
   disclosure: 'theme',
+  live:       'watchlist',   // 종목 상세는 PC 실시간 탭과 동일하게 관심종목 모드로 연다
 };
 
 export default function MobileApp() {
   const { signOut } = useAuth();
+  const liveAllowed = useLiveAccess();
   const [activeTab, setActiveTab] = useState<MobileTab>('theme');
   const [selectedStockCode, setSelectedStockCode] = useState<string | null>(null);
   const [selectedStockName, setSelectedStockName] = useState<string | undefined>(undefined);
@@ -148,6 +152,9 @@ export default function MobileApp() {
                 onStockSelect={handleStockSelect}
               />
             )}
+            {activeTab === 'live' && liveAllowed && (
+              <LiveDashboard onStockSelect={handleStockSelect} selectedCode={selectedStockCode} />
+            )}
             {activeTab === 'disclosure' && (
               <div className="mobile-disclosure-wrap">
                 <div className="mobile-list-header">공시사항</div>
@@ -160,7 +167,7 @@ export default function MobileApp() {
 
       {/* 종목 상세일 때는 탭바 숨김 */}
       {!selectedStockCode && (
-        <MobileTabBar activeTab={activeTab} onTabChange={handleTabChange} />
+        <MobileTabBar activeTab={activeTab} onTabChange={handleTabChange} liveAllowed={liveAllowed} />
       )}
 
       {showHelp && <HelpPage onClose={() => setShowHelp(false)} />}

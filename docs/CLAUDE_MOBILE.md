@@ -30,7 +30,9 @@
     현재가·점수 → 차트(시세/수급) → 핵심지표 → 동종업계 → 수급 → 배당
     종목 상세 탭 | 시야 AI 탭  (공시는 하단 탭바로 분리됨)
 
-[하단 탭바: 테마 | 스크리너 | 관심종목 | 공시]
+  탭5 실시간  → LiveDashboard (실시간 허용 회원만 탭 표시, 2026-12-16)
+
+[하단 탭바: 테마 | 스크리너 | 관심종목 | 공시 | (실시간)]
 ```
 
 ### 핵심 UX 결정사항
@@ -50,6 +52,7 @@
 
 | 기존 컴포넌트 | 모바일에서 재활용 위치 | 처리 |
 |---|---|---|
+| `LiveDashboard` | 탭5 실시간 | `live.css`의 `.mobile-app` 범위 override로 한 줄 배치 |
 | `RightPanel` 전체 | 종목 상세 전체화면 | CSS override로 폭·높이 해제 |
 | `RightPanel > AiTab` | 종목 상세 내 시야 AI 탭 | 그대로 재활용 |
 | `RightPanel > DisclosureTab` | 탭4 공시 전체화면 | 그대로 재활용 |
@@ -73,7 +76,7 @@ app/
     └── components/mobile/
         ├── MobileApp.tsx            ← 전체 셸 + 화면 전환 + 설치 유도 분기
         ├── MobileHeader.tsx         ← 상단바 (로고 + 검색 + 도움말)
-        ├── MobileTabBar.tsx         ← 하단 4탭 네비게이션
+        ├── MobileTabBar.tsx         ← 하단 탭 네비게이션 (4탭 + 허용 회원 실시간)
         ├── MobileStockList.tsx      ← 2줄 행 종목 리스트 + 정렬 칩
         ├── MobileStockDetail.tsx    ← 종목 상세 전체화면 (RightPanel 래퍼)
         ├── MobileThemeView.tsx      ← 테마 목록 → 종목 리스트 (목록 편집 + 종목 추가/제거)

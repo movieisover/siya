@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { StockListItem } from '../../types/stock';
 import { EpsBasisBadge } from '../common/EpsBasisBadge';
+import { useIntradayQuotes, applyIntraday, intradayLabel } from '../../hooks/useIntradayQuotes';
 
 // 정렬 칩 옵션
 type SortKey = 'total_score' | 'change_pct' | 'close' | 'per' | 'pbr' | 'roe';
@@ -28,11 +29,16 @@ interface MobileStockListProps {
 }
 
 export default function MobileStockList({
-  stocks, loading, title, selectedCode, onStockSelect, emptyMessage = '종목이 없습니다',
+  stocks: baseStocks, loading, title, selectedCode, onStockSelect, emptyMessage = '종목이 없습니다',
   editMode = false, onRemoveStock, addBar,
 }: MobileStockListProps) {
   const [sortKey, setSortKey] = useState<SortKey>('total_score');
   const [sortDesc, setSortDesc] = useState(true);
+
+  // 장중 시세 (허용 회원만, 오늘 갱신분만) — PC CenterPanel 과 동일. 점수·필터는 종가 기준.
+  const { quotes: intraday, latest: intradayLatest } = useIntradayQuotes(baseStocks.map((s) => s.stock_code));
+  const stocks = applyIntraday(baseStocks, intraday);
+  const intradayTag = intradayLabel(intradayLatest);
 
   function handleSortChange(key: SortKey) {
     if (sortKey === key) {
@@ -72,7 +78,7 @@ export default function MobileStockList({
     <div className="mobile-stock-list">
       {/* 헤더: 제목 + 종목 수 */}
       <div className="mobile-list-header">
-        <span>{title}</span>
+        <span>{title}{intradayTag && <span className="intraday-tag">● {intradayTag}</span>}</span>
         <span className="mobile-list-count">{stocks.length}개</span>
       </div>
 
