@@ -30,6 +30,7 @@ import FinanceDataReader as fdr
 from kis_api import kis_get, get_access_token
 from collect_fx import update_fx
 from collect_stock_status import update_stock_status, describe
+from regular_close import build_close_map, apply_regular_close
 
 SUPABASE_URL = os.getenv('SUPABASE_URL')
 SUPABASE_SERVICE_KEY = os.getenv('SUPABASE_SERVICE_KEY')
@@ -140,6 +141,25 @@ def get_latest_dps_map():
 # Step 1: 최근 시세 수집 (KIS API 종목별 일봉)
 # ══════════════════════════════════════════════
 
+def get_regular_close_map():
+    """실시간 중계가 장 마감 직후 받아 둔 정규장 종가 (regular_close.py 참고). 실패해도 수집은 계속."""
+    quotes = []
+    offset = 0
+    try:
+        while True:
+            res = execute_with_retry(supabase.table('live_quotes').select(
+                'stock_code, price, open, high, low, volume, updated_at'
+            ).order('stock_code').range(offset, offset + 999))
+            quotes.extend(res.data)
+            if len(res.data) < 1000:
+                break
+            offset += 1000
+        return build_close_map(quotes)
+    except Exception as e:
+        print(f"  ⚠️ 중계 종가 조회 실패 — KIS 값 그대로 저장: {e}")
+        return {}
+
+
 def update_prices():
     """KIS API inquire-daily-itemchartprice로 종목별 최근 10거래일 일봉 수집"""
     print("=" * 60)
@@ -152,6 +172,10 @@ def update_prices():
 
     start_date = (TODAY - timedelta(days=20)).strftime('%Y%m%d')  # 영업일 10일 확보
     end_date = TODAY.strftime('%Y%m%d')
+
+    close_map = get_regular_close_map()
+    fixed = 0
+    print(f"  정규장 종가(중계): {len(close_map)}개 종목")
 
     total_rows = 0
     success = 0
@@ -201,7 +225,7 @@ def update_prices():
                 change_pct = round(prdy_vrss / prev_close * 100, 4) if prev_close > 0 else None
 
                 trade_date = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:8]}"
-                all_rows.append({
+                row = {
                     'stock_code': code,
                     'trade_date': trade_date,
                     'open': open_val if open_val > 0 else None,
@@ -211,7 +235,11 @@ def update_prices():
                     'volume': volume,
                     'change_pct': change_pct,
                     'source': 'kis_api',
-                })
+                }
+                # 애프터마켓(16~20시) 가격이 섞인 당일 행을 정규장 종가로 교체
+                if apply_regular_close(row, prev_close, close_map):
+                    fixed += 1
+                all_rows.append(row)
 
             success += 1
 
@@ -242,7 +270,7 @@ def update_prices():
             ))
         total_rows += len(all_rows)
 
-    print(f"✅ 시세 완료: {success}개 종목, {total_rows}건 (오류 {errors}개)\n")
+    print(f"✅ 시세 완료: {success}개 종목, {total_rows}건 (오류 {errors}개, 정규장 종가 적용 {fixed}개)\n")
     return total_rows
 
 
@@ -539,7 +567,10 @@ def update_technical():
         try:
             result = execute_with_retry(supabase.table('price_daily').select(
                 'close, trade_date'
-            ).eq('stock_code', code).order('trade_date', desc=False).limit(100))
+            ).eq('stock_code', code).order('trade_date', desc=True).limit(200))
+            # ⚠ 반드시 최신순으로 받아 뒤집는다. 오름차순 limit은 '가장 오래된' 행이라, 3년 백필 뒤
+            #   RSI/MACD가 2023-08-25에 멈춰 있었다(2026-12-17 발견).
+            result.data.reverse()
 
             if not result.data or len(result.data) < 35:
                 continue
