@@ -45,7 +45,7 @@
 - **공시** `collect-disclosures.yml` 평일 4회 → `collect_disclosures.py`(최근 3영업일 재수집·DART 재시도).
 - **실시간 대시보드(장중)** **AWS Lightsail 서울 서버 `siya-live`**(2026-12-16 이전, `deploy/server/`, 안내 `docs/서버_중계_설치.md`, systemd 평일 08:35·시작 전 git pull. 노트북 작업은 꺼 둔 예비 — **두 곳 동시 실행 금지**, 같은 앱키라 서로 끊는다) → `src/live/live_relay.py`: KIS 웹소켓(종목 39 + 프로그램매매 2 = 한도 41) + REST(달러선물 5초, **전 종목 장중 순회 ~12초**(동시 3) — 기존 화면 장중 가격·PER·PBR, 점수·필터는 종가) → Supabase Broadcast `siya:live` + `live_quotes`/`live_market`. 화면 = PC 헤더 '실시간' 탭 · 모바일 하단 '실시간' 탭(같은 `LiveDashboard`). **허용 회원(`live_members`, 명단은 DB가 기준)만** — `is_live_member()`로 DB가 막음. 외부 공개는 코스콤 계약 필요.
 - **배당** `collect-dividends.yml` 주1회 → `collect_dividend_schedule.py`(+`collect_dividends_kis.py`).
-- **환율** 로컬 `run_fx.bat`(Windows 작업 스케줄러) → `collect_fx.py`. (GitHub 아님 — 핵심규칙 9) 서버 이전 예정(`run_daily.sh`에 포함).
+- **환율** 로컬 `run_fx.bat`(Windows 작업 스케줄러) → `collect_fx.py`. (GitHub 아님 — 핵심규칙 9) 서버에도 설치(2026-12-17, `run_daily.sh`에 포함) — 확인 후 노트북 쪽을 끈다.
 - **재무(수동·시즌별)**: `collect_financials.py`(연간 FY) · `collect_quarterly.py`(분기 누적) · `compute_ttm.py`(TTM) · `backfill_settle_month.py`(결산월). 공용 추출 `financials_common.py`.
 - **공용**: `kis_api.py`(토큰·호출·재시도), `utils.py`(Supabase 클라이언트).
 - ⚠️ daily_update는 매일 자동 실행 → **수집 로직 변경은 반드시 git push**해야 다음 실행에 반영된다.
@@ -83,11 +83,10 @@
 
 ## 현재 상태 (2026-12)
 - 앱 라이브(stocksiya.com), 데이터 파이프라인 자동 운영 중.
-- **▶ 이어서 할 일 (2026-12-16 저녁 기준)** — 상세는 `docs/progress.md` 맨 위
-  1. **12/17 09시 이후**: 서버 중계 첫 장중 확인(`live_market` status·`live_quotes` 갱신 시각, 서버 로그). 문제면 노트북 작업 `Enable-ScheduledTask "Siya Live Relay"`로 복귀(서버 타이머부터 끄고).
-  2. 확인되면 **일일 수집·환율을 서버에 설치** — `.env`에 `ECOS_API_KEY` 추가(동철님) → `setup_daily.sh` → 16:00 첫 실행. GitHub 예약은 하루 이틀 예비로 병행, 결과가 맞으면 cron 제거(수동 버튼은 유지)·노트북 `run_fx.bat` 끄기.
-  3. AWS 예산 알림 설정 · 결제 카드를 법인카드로 변경(동철님, 12월 안) · 며칠 뒤 메모리 보고 5달러 요금제 가능 여부 검토.
-  4. 이후: 장 마감 종가를 중계가 `price_daily`에 바로 저장(`docs/roadmap.md`) · 보류분(12/11·12/02 valuation 2행, 해외선물 시세료 결정).
+- **▶ 이어서 할 일 (2026-12-17 오전 기준)** — 상세는 `docs/progress.md` 맨 위
+  1. **서버 일일 수집 첫 실행 확인** (12/17 16:00 시작, 약 3시간 20분) — 서버 로그 `logs/daily_update.log`, DB 날짜별 행 수. GitHub 예약은 하루 이틀 예비로 병행, 결과가 맞으면 cron 제거(수동 버튼은 유지)·노트북 `run_fx.bat` 끄기.
+  2. AWS: 예산 알림 설정 · **루트 계정 MFA 등록(12/31 전 필수, 동철님)** · 결제 카드를 법인카드로 변경(동철님, 12월 안) · 며칠 뒤 메모리 보고 5달러 요금제 가능 여부 검토.
+  3. 이후: 장 마감 종가를 중계가 `price_daily`에 바로 저장(`docs/roadmap.md`) · 보류분(12/11·12/02 valuation 2행, 해외선물 시세료 결정).
 - **2026-12-16 실시간 A안 가동**: 중계(`src/live/`, 당일은 노트북) + 헤더 '실시간' 탭 + 기존 화면 장중 가격(허용 회원). 첫날 실측·수정 내역은 `docs/progress.md` 맨 위. 다음 예정: 며칠 안정화 확인 후 장 마감 종가를 중계가 `price_daily`에 바로 저장(`docs/roadmap.md`).
 - 최근 작업: 재무 확장 **B-1**(총이익성·Piotroski F-score 원자료 6컬럼) + **B-3**(2023~24 분기 백필), 배제게이트 **B-2**(종목상태 스냅샷), daily_update 안정화(타임아웃 330분·57014 수정·ECOS 로컬화).
 - 연계: **시야트레이더**(별도 자동매매 프로젝트)에 재무 원자료 공급 — `docs/핸드오프_*`/`docs/회신_*`.
