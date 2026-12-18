@@ -41,7 +41,7 @@
 - **KIS API**: `https://openapi.koreainvestment.com:9443`, 토큰 24h(DB 공유 `kis_tokens`), **초당 3건 제한**(`kis_api.py`가 0.4s 간격 + 토큰 캐싱). DART: 일 10,000건.
 
 ## 데이터 파이프라인
-- **매일 16:00** `daily-update.yml` → `daily_update.py` 6단계: ①시세(KIS 일봉) ②PER/PBR 재계산 ②b 우선주 재무 복사 ③RSI/MACD ④수급(KIS) ⑤~~환율~~(제거 — 핵심규칙 9) ⑥종목상태(KIS). 전종목 순차 호출이라 ~3h20m, `timeout-minutes: 330`.
+- **평일 16:00 AWS 서울 서버** `siya-daily.timer` → `run_daily.sh`(환율 → `daily_update.py`) 6단계(~80분, 2026-12-18 GitHub 예약 중지 — `daily-update.yml`은 비상용 수동 버튼만): ①시세(KIS 일봉) ②PER/PBR 재계산 ②b 우선주 재무 복사 ③RSI/MACD ④수급(KIS) ⑤~~환율~~(제거 — 핵심규칙 9) ⑥종목상태(KIS). 전종목 순차 호출이라 ~3h20m, `timeout-minutes: 330`.
 - **공시** `collect-disclosures.yml` 평일 4회 → `collect_disclosures.py`(최근 3영업일 재수집·DART 재시도).
 - **실시간 대시보드(장중)** **AWS Lightsail 서울 서버 `siya-live`**(2026-12-16 이전, `deploy/server/`, 안내 `docs/서버_중계_설치.md`, systemd 평일 08:35·시작 전 git pull. 노트북 작업은 꺼 둔 예비 — **두 곳 동시 실행 금지**, 같은 앱키라 서로 끊는다) → `src/live/live_relay.py`: KIS 웹소켓(종목 39 + 프로그램매매 2 = 한도 41) + REST(달러선물 5초, **전 종목 장중 순회 ~12초**(동시 3) — 기존 화면 장중 가격·PER·PBR, 점수·필터는 종가) → Supabase Broadcast `siya:live` + `live_quotes`/`live_market`. 화면 = PC 헤더 '실시간' 탭 · 모바일 하단 '실시간' 탭(같은 `LiveDashboard`). **허용 회원(`live_members`, 명단은 DB가 기준)만** — `is_live_member()`로 DB가 막음. 외부 공개는 코스콤 계약 필요.
 - **배당** `collect-dividends.yml` 주1회 → `collect_dividend_schedule.py`(+`collect_dividends_kis.py`).
@@ -86,7 +86,7 @@
 ## 현재 상태 (2026-12)
 - 앱 라이브(stocksiya.com), 데이터 파이프라인 자동 운영 중.
 - **▶ 이어서 할 일 (2026-12-17 오전 기준)** — 상세는 `docs/progress.md` 맨 위
-  1. **서버 일일 수집**: 12/17 첫 실행 81분 만에 전 단계 완료(GitHub은 3시간+). **12/18 확인할 것** — ①12/17 종가가 공식 종가로 바뀌었는지 ②RSI/MACD 기준일이 최신인지(12/17 저녁 수정분) ③12/18 환율이 들어왔는지. 모두 맞으면 GitHub cron 제거(수동 버튼은 유지).
+  1. (완료 12/18) 일일 수집·환율 서버 이전 확정, GitHub 예약 중지. 남은 확인: 며칠간 서버 로그·건수만 가끔 점검.
   2. AWS: (완료 12/17 — 월 10달러 예산 알림·루트 MFA 구글 OTP) · 결제 카드를 법인카드로 변경(동철님, 12월 안) · 며칠 뒤 메모리 보고 5달러 요금제 가능 여부 검토.
   3. 며칠 안정된 뒤: **웹 배포 Vercel 무료 → Cloudflare 이전**(`docs/roadmap.md`) · 장 마감 종가를 중계가 `price_daily`에 바로 저장(`docs/roadmap.md`) · 보류분(12/11·12/02 valuation 2행, 해외선물 시세료 결정).
 - **2026-12-16 실시간 A안 가동**: 중계(`src/live/`, 당일은 노트북) + 헤더 '실시간' 탭 + 기존 화면 장중 가격(허용 회원). 첫날 실측·수정 내역은 `docs/progress.md` 맨 위. 다음 예정: 며칠 안정화 확인 후 장 마감 종가를 중계가 `price_daily`에 바로 저장(`docs/roadmap.md`).
