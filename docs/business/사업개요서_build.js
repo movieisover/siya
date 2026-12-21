@@ -3,7 +3,7 @@ const React = require("react");
 const ReactDOMServer = require("react-dom/server");
 const sharp = require("sharp");
 const lu = require("react-icons/lu");
-const { applyTheme } = require("/root/.claude/skills/synced/f974b076-b5ef-4ab7-90f8-9733d9d9af5a_54af5847-f391-4b15-acd2-fd16225559cc/pptx/scripts/apply_theme.js");
+const { applyTheme } = require("/mnt/skills/public/pptx/scripts/apply_theme.js");
 
 const THEME = {
   name: "Siya",
@@ -126,7 +126,7 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
     const cols = [
       { t: "시야", sub: "분석 플랫폼 · 운영 중", d: "전 종목 재무·수급·테마를 매일 수집해 테마 분석과 스크리너, AI 해설로 종목을 좁힙니다", Ic: lu.LuEye, c: HEX.blue },
       { t: "시야트레이더", sub: "자동매매 · 페이퍼 검증 중", d: "논문으로 효과가 확인된 가치·수익성 기준으로 20종목을 고르고, 정해 둔 규칙대로만 사고팝니다", Ic: lu.LuBot, c: HEX.green },
-      { t: "시야 Live", sub: "실시간 대시보드 · 계획", d: "장중 지표와 주요 종목을 한 화면에 띄웁니다. 여력이 생기면 유튜브로도 내보냅니다", Ic: lu.LuRadio, c: HEX.amber },
+      { t: "시야 Live", sub: "실시간 대시보드 · 사내 운영 중", d: "장중 지표와 주요 종목을 한 화면에 띄웁니다. 지금은 사내에서 쓰고, 여력이 생기면 유튜브로 내보냅니다", Ic: lu.LuRadio, c: HEX.amber },
     ];
     const cw = 3.85, gap = 0.3, y0 = 1.6;
     for (let i = 0; i < 3; i++) {
@@ -144,7 +144,7 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
       T(s, stats[i][0], { x, y: 5.15, w: sw, h: 0.75, fontSize: 32, bold: true, color: C.accent1 });
       T(s, stats[i][1], { x, y: 5.9, w: sw, h: 0.6, fontSize: 12, color: C.accent4 });
     }
-    s.addNotes("시야는 이미 라이브로 운영 중인 분석 플랫폼이고, 시야트레이더는 그 데이터 위에서 규칙 기반 매매를 검증 중입니다. 시야 Live는 실시간 대시보드 계획입니다.");
+    s.addNotes("시야는 이미 라이브로 운영 중인 분석 플랫폼이고, 시야트레이더는 그 데이터 위에서 규칙 기반 매매를 검증 중입니다. 시야 Live는 2026년 12월부터 사내 실시간 대시보드로 운영 중입니다.");
   }
 
   // ================= 3. Problem =================
@@ -347,7 +347,7 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
     // pipeline row
     const nodes = [
       { t: "데이터 원천", d: "KIS · DART · ECOS\nFinanceDataReader", c: "F3F6FB", tc: C.text2 },
-      { t: "자동 수집", d: "매일 장 마감 후\nGitHub Actions", c: "F3F6FB", tc: C.text2 },
+      { t: "자동 수집", d: "매일 장 마감 후\n서울 클라우드 서버", c: "F3F6FB", tc: C.text2 },
       { t: "Supabase DB", d: "PostgreSQL · 서울 리전\n시세 3년 · 재무 · 수급", c: HEX.navy, tc: C.background1 },
       { t: "서비스", d: "웹 · 모바일 PWA\n데스크톱(Tauri)", c: "F3F6FB", tc: C.text2 },
     ];
@@ -363,7 +363,7 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
       ["2,450", "종목", "최근 4분기(TTM) 기준 PER 산출"],
       ["14,152", "행", "2023~2024 분기 재무 백필, 채움률 94.5%"],
       ["99.7%", "", "영업현금흐름(CFO) 커버리지"],
-      ["13", "개", "실제 장애를 겪으며 만든 데이터 운영 규칙"],
+      ["15", "개", "실제 장애를 겪으며 만든 데이터 운영 규칙"],
     ];
     const sw = (W - 2 * M - 3 * 0.3) / 4;
     stats.forEach((st, i) => {
@@ -524,7 +524,7 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
     // dashboard mock
     const mx = M, my = 1.6, mw = 6.6, mh = 4.95;
     card(s, mx, my, mw, mh, "0F172A", "live frame");
-    const tiles = [["코스피", "+2.15%", "34D399"], ["코스닥", "+3.69%", "34D399"], ["외국인", "−1,716억", "60A5FA"], ["기관", "+2,162억", "F87171"], ["원/달러", "1,320.6", "E2E8F0"], ["나스닥 선물", "+0.29%", "34D399"]];
+    const tiles = [["코스피", "+2.15%", "34D399"], ["코스닥", "+3.69%", "34D399"], ["외국인", "−1,716억", "60A5FA"], ["기관", "+2,162억", "F87171"], ["원/달러", "1,320.6", "E2E8F0"], ["프로그램 비차익", "+842억", "F87171"]];
     tiles.forEach((t, i) => {
       const x = mx + 0.2 + (i % 3) * 2.08, y = my + 0.2 + Math.floor(i / 3) * 1.05;
       s.addShape(pres.shapes.RECTANGLE, { x, y, w: 1.96, h: 0.92, fill: { color: "1E293B" }, line: { color: "1E293B", width: 0 }, objectName: "tile " + i });
@@ -537,11 +537,11 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
     s.addShape(pres.shapes.RECTANGLE, { x: mx + 3.4, y: my + 2.35, w: 3.0, h: 2.4, fill: { color: "1E293B" }, line: { color: "1E293B", width: 0 }, objectName: "weak" });
     T(s, "약한 테마", { x: mx + 3.52, y: my + 2.45, w: 2.8, h: 0.3, fontSize: 11, bold: true, color: "60A5FA" });
     ["정유/에너지  −1.98%", "보험  −1.23%", "금융/은행  +0.18%"].forEach((t, i) => T(s, t, { x: mx + 3.52, y: my + 2.85 + i * 0.5, w: 2.8, h: 0.4, fontSize: 12, color: "E2E8F0" }));
-    T(s, "화면 예시 (수치는 설명용)", { x: mx, y: my + mh + 0.05, w: mw, h: 0.3, fontSize: 10, color: C.accent4 });
+    T(s, "화면 구성 예시 (수치는 설명용)", { x: mx, y: my + mh + 0.05, w: mw, h: 0.3, fontSize: 10, color: C.accent4 });
     // right: stages
     const rx = M + 7.0, rw = W - M - rx;
     const stages = [
-      { t: "1단계 · 시야 대시보드", d: "필수 지표 10개와 주요 종목 30개를 시야 화면에 실시간 표시. 내부 이용, 월 약 2만 원부터", c: HEX.blue, Ic: lu.LuMonitor },
+      { t: "1단계 · 시야 대시보드 · 운영 중", d: "2026년 12월 가동. 지수·선물·수급·프로그램매매·테마 강약과 종목 39개 실시간 체결, 전 종목 시세 약 13초 갱신. 사내 이용, 서버 월 약 1만 원", c: HEX.blue, Ic: lu.LuMonitor },
       { t: "2단계 · 유튜브 송출", d: "시세 재배포 라이선스 확보 후 공개 송출. 광고·후원 수익과 시야 유입 채널", c: HEX.amber, Ic: lu.LuYoutube },
     ];
     for (let i = 0; i < 2; i++) {
