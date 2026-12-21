@@ -521,37 +521,24 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
   // ================= 9. Siya Live =================
   {
     const s = content("제품", "PRODUCT 3 · 시야 LIVE", "장중 지표와 주요 종목을 한 화면에 모아 보여줍니다");
-    // dashboard mock
-    const mx = M, my = 1.6, mw = 6.6, mh = 4.95;
-    card(s, mx, my, mw, mh, "0F172A", "live frame");
-    const tiles = [["코스피", "+2.15%", "34D399"], ["코스닥", "+3.69%", "34D399"], ["외국인", "−1,716억", "60A5FA"], ["기관", "+2,162억", "F87171"], ["원/달러", "1,320.6", "E2E8F0"], ["프로그램 비차익", "+842억", "F87171"]];
-    tiles.forEach((t, i) => {
-      const x = mx + 0.2 + (i % 3) * 2.08, y = my + 0.2 + Math.floor(i / 3) * 1.05;
-      s.addShape(pres.shapes.RECTANGLE, { x, y, w: 1.96, h: 0.92, fill: { color: "1E293B" }, line: { color: "1E293B", width: 0 }, objectName: "tile " + i });
-      T(s, t[0], { x: x + 0.12, y: y + 0.08, w: 1.7, h: 0.3, fontSize: 10, color: "94A3B8" });
-      T(s, t[1], { x: x + 0.12, y: y + 0.38, w: 1.75, h: 0.45, fontSize: 18, bold: true, color: t[2] });
-    });
-    s.addShape(pres.shapes.RECTANGLE, { x: mx + 0.2, y: my + 2.35, w: 3.1, h: 2.4, fill: { color: "1E293B" }, line: { color: "1E293B", width: 0 }, objectName: "strong" });
-    T(s, "강한 테마", { x: mx + 0.32, y: my + 2.45, w: 2.8, h: 0.3, fontSize: 11, bold: true, color: "F87171" });
-    ["게임/엔터  +4.10%", "화장품/K뷰티  +3.75%", "바이오/제약  +3.62%"].forEach((t, i) => T(s, t, { x: mx + 0.32, y: my + 2.85 + i * 0.5, w: 2.9, h: 0.4, fontSize: 12, color: "E2E8F0" }));
-    s.addShape(pres.shapes.RECTANGLE, { x: mx + 3.4, y: my + 2.35, w: 3.0, h: 2.4, fill: { color: "1E293B" }, line: { color: "1E293B", width: 0 }, objectName: "weak" });
-    T(s, "약한 테마", { x: mx + 3.52, y: my + 2.45, w: 2.8, h: 0.3, fontSize: 11, bold: true, color: "60A5FA" });
-    ["정유/에너지  −1.98%", "보험  −1.23%", "금융/은행  +0.18%"].forEach((t, i) => T(s, t, { x: mx + 3.52, y: my + 2.85 + i * 0.5, w: 2.8, h: 0.4, fontSize: 12, color: "E2E8F0" }));
-    T(s, "화면 구성 예시 (수치는 설명용)", { x: mx, y: my + mh + 0.05, w: mw, h: 0.3, fontSize: 10, color: C.accent4 });
-    // right: stages
-    const rx = M + 7.0, rw = W - M - rx;
+    // real screenshot (헤더의 로그인 이메일은 잘라냄)
+    const iw = W - 2 * M, ih = iw * 462 / 1474, iy = 1.5;
+    s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: M - 0.06, y: iy - 0.06, w: iw + 0.12, h: ih + 0.12, rectRadius: 0.08, fill: { color: "111827" }, line: { color: "111827", width: 0 }, shadow: { type: "outer", color: "000000", opacity: 0.25, blur: 8, offset: 3, angle: 90 }, objectName: "live shot frame" });
+    s.addImage({ path: "shot_live.png", x: M, y: iy, w: iw, h: ih, altText: "시야 실시간 화면: 코스피·코스닥·선물·프로그램매매·원달러 지표, 내 실시간 종목 표, 투자자별 순매수, 시야 테마 강약", objectName: "screenshot live" });
+    T(s, "실제 운영 화면 · 실시간 탭 (2026년 12월 21일 장 마감 후). 강세·약세를 업종과 함께 시야 31개 테마로도 계산합니다", { x: M, y: iy + ih + 0.1, w: iw, h: 0.3, fontSize: 10, color: C.accent4 });
+    // stages
     const stages = [
-      { t: "1단계 · 시야 대시보드 · 운영 중", d: "2026년 12월 가동. 지수·선물·수급·프로그램매매·테마 강약과 종목 39개 실시간 체결, 전 종목 시세 약 13초 갱신. 사내 이용, 서버 월 약 1만 원", c: HEX.blue, Ic: lu.LuMonitor },
+      { t: "1단계 · 시야 대시보드 · 운영 중", d: "2026년 12월 가동. 지수·선물·수급·프로그램매매·테마 강약과 내종목 39개 실시간 체결 1초, 전 종목 시세 약 13초 갱신. (향후 외부 상용서비스 예정)", c: HEX.blue, Ic: lu.LuMonitor },
       { t: "2단계 · 유튜브 송출", d: "시세 재배포 라이선스 확보 후 공개 송출. 광고·후원 수익과 시야 유입 채널", c: HEX.amber, Ic: lu.LuYoutube },
     ];
+    const sy = 5.75, sh = 1.25, sg = 0.3, sw = (iw - sg) / 2;
     for (let i = 0; i < 2; i++) {
-      const y = 1.6 + i * 2.15;
-      card(s, rx, y, rw, 1.95, "F3F6FB", "stage " + i);
-      await circleIcon(s, rx + 0.3, y + 0.3, 0.7, stages[i].c, stages[i].Ic, stages[i].t);
-      T(s, stages[i].t, { x: rx + 1.2, y: y + 0.3, w: rw - 1.45, h: 0.45, fontSize: 17, bold: true, color: C.text2 });
-      T(s, stages[i].d, { x: rx + 1.2, y: y + 0.8, w: rw - 1.45, h: 1.05, fontSize: 13, color: C.text1 });
+      const x = M + i * (sw + sg);
+      card(s, x, sy, sw, sh, "F3F6FB", "stage " + i);
+      await circleIcon(s, x + 0.25, sy + 0.32, 0.6, stages[i].c, stages[i].Ic, stages[i].t);
+      T(s, stages[i].t, { x: x + 1.05, y: sy + 0.15, w: sw - 1.3, h: 0.38, fontSize: 15, bold: true, color: C.text2 });
+      T(s, stages[i].d, { x: x + 1.05, y: sy + 0.52, w: sw - 1.3, h: 0.7, fontSize: 12, color: C.text1 });
     }
-    T(s, "강세·약세를 업종 대신 시야 31개 테마로 계산하는 점이 다릅니다", { x: rx, y: 5.95, w: rw, h: 0.6, fontSize: 13, bold: true, color: C.accent1 });
   }
 
   // ================= 10. Market =================
