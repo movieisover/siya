@@ -1,0 +1,32 @@
+name: 액면분할·병합 주가 보정 (수동)
+
+# 과거 주가가 끊긴 종목을 수정주가로 다시 받는다. 평소에는 서버의 daily_update 가 매일 자동으로 한다.
+# 이 파일을 고쳐 push 하면 한 번 실행된다. 장중(09:00~15:30)에는 돌리지 않는다 — 실시간 중계와 같은 KIS 앱키.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fix-split-prices.yml']
+
+concurrency: fix-split-prices
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -q requests python-dotenv supabase
+      - name: 3종목 시험 후 전체 실행
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+          PYTHONUNBUFFERED: '1'
+        run: |
+          python src/data/collectors/fix_split_prices.py --limit 3
+          python src/data/collectors/fix_split_prices.py
