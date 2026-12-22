@@ -80,9 +80,10 @@ def load_prices(sb, code, before):
         off += 1000
 
 
-def run(sb, kis_get, since, limit=None):
+def run(sb, kis_get, since, limit=None, shard=(0, 1)):
     today = datetime.now().strftime('%Y-%m-%d')
-    codes = sorted(sb.rpc('find_price_breaks', {'p_since': since}).execute().data or [])[:limit]
+    codes = sorted(sb.rpc('find_price_breaks', {'p_since': since}).execute().data or [])
+    codes = [c for c in codes if int(c, 36) % shard[1] == shard[0]][:limit]     # 여러 갈래로 나눠 돌릴 때
     print(f'주가가 끊긴 종목 {len(codes)}개 ({since} 이후)', flush=True)
     fixed = saved = 0
     skipped = []
@@ -111,12 +112,13 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--since', default='2023-04-01')
     ap.add_argument('--limit', type=int)
+    ap.add_argument('--shard', default='0/1', help='i/n — n갈래 중 i번째(0부터)')
     a = ap.parse_args()
     from utils import get_supabase
     from kis_api import kis_get
     sb = get_supabase()
     t = time.time()
-    if run(sb, kis_get, a.since, a.limit):
+    if run(sb, kis_get, a.since, a.limit, tuple(int(x) for x in a.shard.split('/'))):
         sb.rpc('refresh_stock_metrics', {}).execute()
         print('✅ 점수 원자료 갱신')
     print(f'소요 {(time.time() - t) / 60:.1f}분')
