@@ -10,13 +10,14 @@ import RightPanel from './components/layout/RightPanel';
 import HelpPage from './components/common/HelpPage';
 import SplashModal from './components/common/SplashModal';
 import LiveDashboard from './components/live/LiveDashboard';
+import DisclosureTab from './components/stock-detail/DisclosureTab';
 import { useWatchlist } from './hooks/useWatchlist';
 import { useUserThemes } from './hooks/useUserThemes';
 import { useLiveAccess } from './hooks/useLiveAccess';
 import type { ScreenerFilters } from './types/stock';
 import './App.css';
 
-export type AppMode = 'theme' | 'screener' | 'watchlist' | 'live';
+export type AppMode = 'theme' | 'screener' | 'watchlist' | 'live' | 'disclosure';
 
 function AppContent() {
   const { user, loading } = useAuth();
@@ -102,16 +103,16 @@ function AppContent() {
         onHelpOpen={() => setShowHelp(true)}
         liveAllowed={liveAllowed}
       />
-      {mode === 'live' && liveAllowed ? (
+      {mode === 'disclosure' || (mode === 'live' && liveAllowed) ? (
         <div className="app-body">
-          <LiveDashboard onStockSelect={setSelectedStockCode} selectedCode={selectedStockCode} />
+          {mode === 'live'
+            ? <LiveDashboard onStockSelect={setSelectedStockCode} selectedCode={selectedStockCode} />
+            : <main className="panel center-panel"><DisclosureTab wide onStockSelect={setSelectedStockCode} /></main>}
           {selectedStockCode && (
             <div className="live-detail-wrap">
               <button className="live-detail-close" onClick={() => setSelectedStockCode(null)}>닫기 ✕</button>
               <RightPanel
                 stockCode={selectedStockCode}
-                mode="watchlist"
-                selectedThemeId={null}
                 isWatched={watchlist.isWatched(selectedStockCode)}
                 watchMemo={watchlist.getMemo(selectedStockCode)}
                 onWatchToggle={handleWatchToggle}
@@ -143,8 +144,6 @@ function AppContent() {
         />
         <RightPanel
           stockCode={selectedStockCode}
-          mode={mode}
-          selectedThemeId={selectedThemeId}
           isWatched={selectedStockCode ? watchlist.isWatched(selectedStockCode) : false}
           watchMemo={selectedStockCode ? watchlist.getMemo(selectedStockCode) : null}
           onWatchToggle={handleWatchToggle}

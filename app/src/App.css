@@ -3045,3 +3045,53 @@
   vertical-align: middle;
 }
 .col-intraday { color: var(--color-green); }
+
+/* ── 2026-12-22: 헤더 시계 · 테마 평균 PER · 공시 ── */
+.header-clock { font-size: 13px; font-weight: 500; color: var(--color-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mode-tab, .header-logo, .logout-btn { white-space: nowrap; }
+@media (max-width: 1560px) {
+  .header { gap: 10px; padding: 0 14px; }
+  .header .header-domain { display: none; }
+  .header .mode-tab { padding: 6px 11px; }
+  .header .search-input { width: 190px; }
+}
+@media (max-width: 1320px) { .header .data-date-badge { display: none; } }
+@media (max-width: 1180px) { .header-clock { display: none; } }
+.theme-avg-per { margin-left: 10px; font-size: 12px; font-weight: 500; color: var(--color-text); }
+
+.dsc-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: var(--color-bg); border: 1px solid var(--color-border); }
+.dsc-seg button { padding: 4px 12px; border: none; border-radius: 4px; background: transparent; color: var(--color-text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.dsc-seg button.active { background: var(--color-accent); color: #fff; }
+.disclosure-filter-row { display: flex; gap: 8px; align-items: center; }
+.disclosure-item { position: relative; }
+.disclosure-when { float: right; font-size: 11px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; margin-left: 8px; }
+.disclosure-corp-btn { padding: 0; border: none; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.disclosure-corp-btn:hover { text-decoration: underline; }
+.dsc-all-btn { margin-top: 10px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--color-border); background: transparent; color: var(--color-text); font-size: 12px; cursor: pointer; }
+
+.disclosure-tab.wide { height: 100%; }
+.disclosure-tab.wide .disclosure-controls { flex-direction: row; align-items: center; padding: 12px 20px; }
+.disclosure-tab.wide .disclosure-date-input { width: 160px; }
+.disclosure-tab.wide .disclosure-search-row { width: 320px; margin-left: auto; }
+.disclosure-tab.wide .disclosure-count { padding: 8px 20px; }
+.disclosure-tab.wide .disclosure-item { display: grid; grid-template-columns: 48px minmax(120px, 220px) minmax(0, 1fr) minmax(0, 220px); gap: 16px; align-items: baseline; padding: 9px 20px; }
+.disclosure-tab.wide .disclosure-when { float: none; margin: 0; font-size: 12px; }
+.disclosure-tab.wide .disclosure-corp { font-size: 13px; margin: 0; }
+.disclosure-tab.wide .disclosure-title { font-size: 14px; }
+.disclosure-tab.wide .disclosure-submitter { margin: 0; font-size: 12px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.dsc-layer-backdrop { position: fixed; inset: 0; z-index: 1100; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; }
+.dsc-layer { width: min(1080px, 92vw); height: 88vh; display: flex; flex-direction: column; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; }
+.dsc-layer-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--color-border); font-size: 14px; color: var(--color-text); }
+.dsc-layer-head strong { white-space: nowrap; }
+.dsc-layer-title { flex: 1; min-width: 0; color: var(--color-text-secondary); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsc-layer-when { font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.dsc-layer-btn { padding: 5px 10px; border-radius: 6px; border: 1px solid var(--color-border); background: transparent; color: var(--color-text); font-size: 12px; font-family: inherit; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.dsc-layer-btn:hover { background: var(--color-surface-hover); }
+.dsc-layer-frame { flex: 1; width: 100%; border: none; background: #fff; }
+@media (max-width: 767px) {
+  .dsc-layer { width: 100vw; height: 100vh; height: 100dvh; border: none; border-radius: 0; padding-top: env(safe-area-inset-top, 0px); box-sizing: border-box; }
+  .dsc-layer-head { flex-wrap: wrap; gap: 6px 8px; }
+  .dsc-layer-title { flex: 1 1 100%; order: 5; white-space: normal; }
+  .dsc-layer-head strong { flex: 1; }
+}

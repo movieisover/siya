@@ -1,8 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
-import { useLiveData, type LiveQuote, type RankItem, type InvestorSnap } from '../../hooks/useLiveData';
+import { useLiveData, type LiveQuote, type RankItem, type LeaderItem, type InvestorSnap } from '../../hooks/useLiveData';
 import { useLiveWatchlist, LIVE_MAX } from '../../hooks/useLiveWatchlist';
+import { useWatchlistStocks } from '../../hooks/useWatchlistStocks';
+import { applyIntraday } from '../../hooks/useIntradayQuotes';
+import { useLatestDisclosures, disclosureWhen, type Disclosure } from '../../hooks/useDisclosures';
+import type { StockListItem } from '../../types/stock';
+import DisclosureLayer from '../common/DisclosureLayer';
+import CandleChart from '../stock-detail/CandleChart';
+import MinuteChart from './MinuteChart';
 import './live.css';
 
 /**
@@ -53,7 +60,11 @@ function useFlash(value: number | null | undefined) {
   return cls;
 }
 
-function QuoteRow({ name, code, q, selected, onClick }: { name: string; code: string; q?: LiveQuote; selected: boolean; onClick: () => void }) {
+const ratio = (v: number | null | undefined, unit = '', d = 2) => (v == null ? '—' : `${v.toFixed(d)}${unit}`);
+const scoreCls = (v: number) => (v >= 70 ? 'score-high' : v >= 40 ? 'score-medium' : 'score-low');
+
+/** m = 관심종목 탭과 같은 지표. PER·PBR·배당은 장중가를 반영하고 점수·ROE·부채는 하루 한 번 바뀐다 */
+function QuoteRow({ name, code, q, m, selected, onClick }: { name: string; code: string; q?: LiveQuote; m?: StockListItem; selected: boolean; onClick: () => void }) {
   const flash = useFlash(q?.price);
   const t = tone(q?.change_rate);
   const diff = q?.change == null ? '—' : `${q.change > 0 ? '▲' : q.change < 0 ? '▼' : ''}${fmt(Math.abs(q.change))}`;
@@ -64,12 +75,22 @@ function QuoteRow({ name, code, q, selected, onClick }: { name: string; code: st
         <span>{name}</span>
         <span className="live-code">{code}</span>
         {q?.source === 'rest' && <span className="live-badge" title="실시간 등록 한도 초과로 2~3초 간격 조회">조회</span>}
+        {m && <span className="live-meta">
+          <span>점수 {m.total_score.toFixed(1)} · ROE {ratio(m.roe, '%', 1)}</span>
+          <span>PER {m.per === 0 ? '적자' : ratio(m.per, '', 1)} · PBR {ratio(m.pbr)}</span>
+        </span>}
       </td>
       <td className={`num ${t} ${flash}`}>{fmt(q?.price)}<span className="live-sub">{diff}</span></td>
       <td className={`num ${t}`}>{diff}</td>
       <td className={`num ${t}`}>{rate(q?.change_rate)}</td>
       <td className="num dim">{fmt(q?.volume)}</td>
       <td className="num dim">{wonEok(q?.trade_value)}<span className="live-sub">{volShort(q?.volume)}</span></td>
+      <td className="num live-m live-m-first">{m ? <span className={`score-value ${scoreCls(m.total_score)}`}>{m.total_score.toFixed(1)}</span> : '—'}</td>
+      <td className="num live-m">{m?.per === 0 ? <span className="per-loss">적자</span> : ratio(m?.per)}</td>
+      <td className="num live-m">{ratio(m?.pbr)}</td>
+      <td className="num live-m">{ratio(m?.roe, '%', 1)}</td>
+      <td className="num live-m">{ratio(m?.debt_ratio, '%', 0)}</td>
+      <td className="num live-m">{ratio(m?.div_yield, '%')}</td>
     </tr>
   );
 }
@@ -95,6 +116,42 @@ function RankList({ title, items, kind }: { title: string; items?: RankItem[]; k
           );
         })
       )}
+    </div>
+  );
+}
+
+/** 강세(약세) 테마·업종의 대표 종목: "방위산업 · 종목명 +5.00%" */
+function LeaderList({ title, items, kind, ready, onSelect }: { title: string; items?: LeaderItem[]; kind: 'up' | 'down'; ready: boolean; onSelect: (code: string, name?: string) => void }) {
+  return (
+    <div className="live-rank">
+      <div className={`live-rank-title ${kind}`}>{title}</div>
+      {!items || items.length === 0 ? (
+        <div className="live-empty-sm">{ready && items ? '해당 종목 없음' : '데이터 대기 중'}</div>
+      ) : (
+        items.map((it) => (
+          <button key={`${it.group}-${it.code}`} className="live-rank-item live-leader" onClick={() => onSelect(it.code, it.name)} title={`${it.group} · ${it.name}`}>
+            <span className="live-rank-name"><span className="live-leader-group">{it.group}</span>{it.name}</span>
+            <span className={`num ${tone(it.change_rate)}`}>{rate(it.change_rate)}</span>
+          </button>
+        ))
+      )}
+    </div>
+  );
+}
+
+/** 최신 주요 공시 카드. 뉴스를 붙이면 제목 줄에 '공시 / 뉴스' 전환 버튼을 넣는다 (docs/roadmap.md) */
+function DisclosureCard({ onOpen }: { onOpen: (d: Disclosure) => void }) {
+  const items = useLatestDisclosures(4);
+  return (
+    <div className="live-card live-dsc-card">
+      <div className="live-card-label">최신 주요 공시</div>
+      {items.length === 0 ? <div className="live-empty-sm">최근 주요 공시가 없습니다</div> : items.map((d) => (
+        <button key={d.rcept_no} className="live-dsc-item" onClick={() => onOpen(d)} title={`${d.corp_name} — ${d.report_name}`}>
+          <span className="live-dsc-name">{d.corp_name}</span>
+          <span className="live-dsc-title">{d.report_name}</span>
+          <span className="live-dsc-when">{disclosureWhen(d)}</span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -179,6 +236,19 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
   const wl = useLiveWatchlist();
   const { quotes, market, marketUpdated, fx, channelOk } = useLiveData(wl.codes);
   const [editing, setEditing] = useState(false);
+  const [disclosure, setDisclosure] = useState<Disclosure | null>(null);
+  const [chartKind, setChartKind] = useState<'minute' | 'day'>('minute');
+  const { stocks: baseMetrics } = useWatchlistStocks(wl.codes);
+  const metrics = useMemo(() => {
+    const live: Record<string, LiveQuote> = {};
+    const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    for (const s of baseMetrics) {
+      const q = quotes[s.stock_code];
+      if (q?.price != null && new Date(Date.parse(q.updated_at) + 9 * 3600_000).toISOString().slice(0, 10) === today) live[s.stock_code] = q;
+    }
+    return new Map(applyIntraday(baseMetrics, live).map((s) => [s.stock_code, s]));
+  }, [baseMetrics, quotes]);
+  const chartItem = wl.items.find((i) => i.stock_code === selectedCode);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -232,7 +302,7 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
         <span className="dim">사내 이용 전용 · 재배포 금지</span>
       </div>
 
-      {/* 1행: 지수·선물·프로그램·환율·해외 */}
+      {/* 1행: 지수·선물·프로그램·환율·최신 공시 */}
       <div className="live-cards">
         {indexCard('0001')}
         {indexCard('1001')}
@@ -266,11 +336,7 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
             <div className="live-card-foot">{fx ? `${fx.date} 매매기준율` : '환율 데이터 없음'}</div>
           </div>
         )}
-        <div className="live-card muted" title="해외 선물 시세료(월 약 60만 원) 결정 후 연결">
-          <div className="live-card-label">나스닥100 · WTI · 미 국채 10년</div>
-          <div className="live-card-value dim">미연결</div>
-          <div className="live-card-foot">시세료 결정 후 연결 예정</div>
-        </div>
+        <DisclosureCard onOpen={setDisclosure} />
       </div>
 
       <div className="live-main">
@@ -283,6 +349,20 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
             <span className="live-spacer" />
             <button className="live-btn" onClick={() => setEditing(true)}>종목 설정</button>
           </div>
+          {chartItem && (
+            <div className="live-chart">
+              <div className="live-chart-head">
+                <strong>{chartItem.stock_name}</strong>
+                <div className="dsc-seg">
+                  <button className={chartKind === 'minute' ? 'active' : ''} onClick={() => setChartKind('minute')}>1분봉</button>
+                  <button className={chartKind === 'day' ? 'active' : ''} onClick={() => setChartKind('day')}>일봉</button>
+                </div>
+              </div>
+              {chartKind === 'minute'
+                ? <MinuteChart stockCode={chartItem.stock_code} quote={quotes[chartItem.stock_code]} height={260} />
+                : <CandleChart stockCode={chartItem.stock_code} height={230} />}
+            </div>
+          )}
           {wl.items.length === 0 ? (
             <div className="live-empty">
               <p>실시간으로 볼 종목을 골라 주세요 (최대 {LIVE_MAX}개).</p>
@@ -292,11 +372,14 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
             <div className="live-table-wrap">
               <table className="live-table">
                 <thead>
-                  <tr><th>종목</th><th>현재가<span className="live-sub">전일대비</span></th><th>전일대비</th><th>등락률</th><th>거래량</th><th>거래대금<span className="live-sub">거래량</span></th></tr>
+                  <tr><th>종목</th><th>현재가<span className="live-sub">전일대비</span></th><th>전일대비</th><th>등락률</th><th>거래량</th><th>거래대금<span className="live-sub">거래량</span></th>
+                    <th className="live-m live-m-first" title="종합점수 — 종가 기준, 하루 한 번 갱신">점수</th>
+                    <th className="live-m" title="장중 가격 반영">PER</th><th className="live-m" title="장중 가격 반영">PBR</th>
+                    <th className="live-m" title="최근 4분기 기준">ROE</th><th className="live-m">부채</th><th className="live-m">배당</th></tr>
                 </thead>
                 <tbody>
                   {wl.items.map((it) => (
-                    <QuoteRow key={it.stock_code} name={it.stock_name} code={it.stock_code} q={quotes[it.stock_code]}
+                    <QuoteRow key={it.stock_code} name={it.stock_name} code={it.stock_code} q={quotes[it.stock_code]} m={metrics.get(it.stock_code)}
                       selected={selectedCode === it.stock_code} onClick={() => onStockSelect(it.stock_code, it.stock_name)} />
                   ))}
                 </tbody>
@@ -305,8 +388,8 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
           )}
         </section>
 
-        {/* 오른쪽: 수급 · 강약 */}
-        <aside className="live-side">
+        {/* 왼쪽: 투자자 · 테마 */}
+        <aside className="live-side live-side-l">
           <section className="live-panel">
             <div className="live-panel-head"><h3>투자자별 순매수</h3><span className="dim">{ago(marketUpdated.investors, now) ?? ''}</span></div>
             <table className="live-flow">
@@ -326,10 +409,28 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
             </div>
           </section>
           <section className="live-panel">
+            <div className="live-panel-head" title="강세(약세) 테마마다 가장 많이 오른(내린) 종목 1개. 거래대금 1억 원 미만·우선주·스팩 제외"><h3>테마 대표 종목</h3><span className="dim">테마별 1종목</span></div>
+            <div className="live-ranks">
+              <LeaderList title="강세 테마 종목" items={market.themes?.leaders_up} kind="up" ready={!!market.themes} onSelect={onStockSelect} />
+              <LeaderList title="약세 테마 종목" items={market.themes?.leaders_down} kind="down" ready={!!market.themes} onSelect={onStockSelect} />
+            </div>
+          </section>
+        </aside>
+
+        {/* 오른쪽: 업종 · 등락률 */}
+        <aside className="live-side live-side-r">
+          <section className="live-panel">
             <div className="live-panel-head"><h3>업종 강약</h3><span className="dim">1분 갱신</span></div>
             <div className="live-ranks">
               <RankList title="강세 업종" items={market.sectors?.strong} kind="up" />
               <RankList title="약세 업종" items={market.sectors?.weak} kind="down" />
+            </div>
+          </section>
+          <section className="live-panel">
+            <div className="live-panel-head" title="강세(약세) 업종마다 가장 많이 오른(내린) 종목 1개. 거래대금 1억 원 미만·우선주·스팩 제외"><h3>업종 대표 종목</h3><span className="dim">업종별 1종목</span></div>
+            <div className="live-ranks">
+              <LeaderList title="강세 업종 종목" items={market.sectors?.leaders_up} kind="up" ready={!!market.sectors} onSelect={onStockSelect} />
+              <LeaderList title="약세 업종 종목" items={market.sectors?.leaders_down} kind="down" ready={!!market.sectors} onSelect={onStockSelect} />
             </div>
           </section>
           <section className="live-panel">
@@ -342,6 +443,7 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
         </aside>
       </div>
 
+      {disclosure && <DisclosureLayer disclosure={disclosure} onClose={() => setDisclosure(null)} />}
       {editing && <WatchEditor wl={wl} onClose={() => setEditing(false)} />}
     </div>
   );

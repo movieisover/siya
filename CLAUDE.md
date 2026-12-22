@@ -31,7 +31,7 @@
 - **Top-down(테마 분석)**: 거래량 급증·기관/외국인 매집·동반 상승으로 뜨는 테마 감지 → 관련 종목.
 - **Bottom-up(스크리너)**: ROE·PER·PBR·부채비율 필터 → 종합점수 정렬.
 - 둘 다 **종목 상세**(재무 차트·동종업계 비교·시야 AI)로 수렴. 투자 스타일은 장기(6개월~) 가치/퀄리티.
-- 종합점수 = 품질50 + 밸류20 + 개선30, 테마 신뢰도 = 거래량30 + 수급50 + 동반상승20. 계산식 상세는 `docs/로직.md`.
+- 종합점수 = 품질50 + 밸류20 + 개선30(최근 4분기 기준, PER은 업종 평균 대비 — **모든 화면 같은 점수**, 원자료는 `stock_metrics_mv` 한 곳), 테마 신뢰도 = 거래량30 + 수급50 + 동반상승20. 계산식 상세는 `docs/로직.md`.
 
 ## 기술 스택 & 데이터 소스
 - **프론트**: Tauri + React + TypeScript. 배포 Vercel(stocksiya.com). **AI**: Claude API(시야 AI 화면).
@@ -42,7 +42,7 @@
 
 ## 데이터 파이프라인
 - **평일 16:00 AWS 서울 서버** `siya-daily.timer` → `run_daily.sh`(환율 → `daily_update.py`) 6단계(~80분, 2026-12-18 GitHub 예약 중지 — `daily-update.yml`은 비상용 수동 버튼만): ①시세(KIS 일봉) ②PER/PBR 재계산 ②b 우선주 재무 복사 ③RSI/MACD ④수급(KIS) ⑤~~환율~~(제거 — 핵심규칙 9) ⑥종목상태(KIS). 전종목 순차 호출이라 ~3h20m, `timeout-minutes: 330`.
-- **공시** `collect-disclosures.yml` 평일 4회 → `collect_disclosures.py`(최근 3영업일 재수집·DART 재시도).
+- **공시** AWS 서버 `siya-disclosure.timer` 평일 07~19시 2분 간격 `watch_disclosures.py`(설치: `setup_disclosures.sh`, `.env`에 `DART_API_KEY`) + 예비 GitHub `collect-disclosures.yml` 4회.
 - **실시간 대시보드(장중)** **AWS Lightsail 서울 서버 `siya-live`**(2026-12-16 이전, `deploy/server/`, 안내 `docs/서버_중계_설치.md`, systemd 평일 08:35·시작 전 git pull. 노트북 작업은 꺼 둔 예비 — **두 곳 동시 실행 금지**, 같은 앱키라 서로 끊는다) → `src/live/live_relay.py`: KIS 웹소켓(종목 39 + 프로그램매매 2 = 한도 41) + REST(달러선물 5초, **전 종목 장중 순회 ~12초**(동시 3) — 기존 화면 장중 가격·PER·PBR, 점수·필터는 종가) → Supabase Broadcast `siya:live` + `live_quotes`/`live_market`. 화면 = PC 헤더 '실시간' 탭 · 모바일 하단 '실시간' 탭(같은 `LiveDashboard`). **허용 회원(`live_members`, 명단은 DB가 기준)만** — `is_live_member()`로 DB가 막음. 외부 공개는 코스콤 계약 필요.
 - **배당** `collect-dividends.yml` 주1회 → `collect_dividend_schedule.py`(+`collect_dividends_kis.py`).
 - **환율** AWS 서울 서버 `run_daily.sh`(평일 16:00, 일일 수집 앞) → `collect_fx.py --days 10`. (GitHub 아님 — 핵심규칙 9) 노트북 `run_fx.bat` 작업("시야 환율작업")은 2026-12-17 사용 안 함, 예비로 보관.
@@ -51,10 +51,10 @@
 - ⚠️ daily_update는 매일 자동 실행 → **수집 로직 변경은 반드시 git push**해야 다음 실행에 반영된다.
 
 ## DB 주요 테이블 (Supabase)
-`stocks`(종목 마스터·sector·settle_month) · `price_daily`(일봉 3년) · `valuation`(PER/PBR/EPS/BPS/배당, eps_basis) · `financials`(연간FY+분기 재무, 지배주주·확장6컬럼) · `ttm_earnings`(TTM 이익) · `investor_trading`(기관/외국인 수급) · `technical`(RSI/MACD) · `fx_daily`(원/달러) · `stock_status`(관리종목·거래정지 스냅샷) · `dividend_schedule` · `disclosures` · `themes`/`stock_themes`/`user_themes`/`user_stock_themes` · `watchlist` · `users` · `kis_tokens` · 실시간 `live_watchlist`(사용자별 ≤39)·`live_quotes`·`live_market`·`live_members`(허용 회원).
+`stocks`(종목 마스터·sector·settle_month) · `price_daily`(일봉 3년) · `valuation`(PER/PBR/EPS/BPS/배당, eps_basis) · `financials`(연간FY+분기 재무, 지배주주·확장6컬럼) · `ttm_earnings`(TTM 이익) · `investor_trading`(기관/외국인 수급) · `technical`(RSI/MACD) · `fx_daily`(원/달러) · `stock_status`(관리종목·거래정지 스냅샷) · `dividend_schedule` · `disclosures` · `themes`/`stock_themes`/`user_themes`/`user_stock_themes` · `watchlist` · `users` · `kis_tokens` · 실시간 `live_watchlist`(사용자별 ≤39)·`live_quotes`·`live_market`·`live_minutes`(1분봉, 당일)·`live_members`(허용 회원).
 
 ## 코드 구조 (프론트 `app/src`)
-- `lib/`: supabase · scoring(점수 계산) · ai(Claude 호출). `types/`: database · stock.
+- `lib/`: supabase · scoring(점수 계산) · **stockMetrics(점수 원자료 — 화면은 이것만 쓴다)** · disclosure(주요 공시 기준) · kst · ai(Claude 호출). `types/`: database · stock.
 - `hooks/`: `use*` — 테마/스크리너/종목상세/차트/관심종목/수급/FX 민감도 데이터 fetch.
 - `components/`: `layout`(Header·Left·Center·Right 3단) · `stock-detail`(CandleChart·SupplyChart·FxScatterChart 등) · `mobile`(모바일 전용 — `CLAUDE_MOBILE.md`) · `common`(Tooltip·HelpPage·SplashModal·EpsBasisBadge) · `auth`.
 
@@ -86,7 +86,7 @@
 ## 현재 상태 (2026-12)
 - 앱 라이브(stocksiya.com), 데이터 파이프라인 자동 운영 중.
 - **▶ 이어서 할 일 (2026-12-17 오전 기준)** — 상세는 `docs/progress.md` 맨 위
-  1. (완료 12/18) 일일 수집·환율 서버 이전 확정, GitHub 예약 중지. 남은 확인: 며칠간 서버 로그·건수만 가끔 점검.
+  1. **12/22 팀 의견 1차 배포** — 다음 장 시작 때 업종 대표 종목·1분봉 확인, 서버에서 `setup_disclosures.sh` 실행(동철님). 그 뒤 2차 뉴스(`docs/roadmap.md`).
   2. AWS: (완료 12/17 — 월 10달러 예산 알림·루트 MFA 구글 OTP) · 결제 카드를 법인카드로 변경(동철님, 12월 안) · 며칠 뒤 메모리 보고 5달러 요금제 가능 여부 검토.
   3. **다음 작업(동철님 시간 될 때 장 시작 전·장 마감 후에 시작)**: ①웹 배포 Vercel 무료 → Cloudflare 이전 ②장 마감 종가를 중계가 15:40에 `price_daily`에 바로 저장·daily_update ①시세는 빠진 종목만(`docs/roadmap.md`, 중계 코드라 장중 push 금지 — 다음 날 08:35 첫 적용 후 확인) → 2027년 1월: **재무 수집 서버 자동화**(연간 `YEARS` 2026 추가 필수, 4월 초 첫 실전) · 시야 AI 마크다운 표시 버그 · 보류분(12/11·12/02 valuation 2행, 해외선물 시세료 결정).
 - **2026-12-16 실시간 A안 가동**: 중계(`src/live/`, 당일은 노트북) + 헤더 '실시간' 탭 + 기존 화면 장중 가격(허용 회원). 첫날 실측·수정 내역은 `docs/progress.md` 맨 위. 다음 예정: 며칠 안정화 확인 후 장 마감 종가를 중계가 `price_daily`에 바로 저장(`docs/roadmap.md`).

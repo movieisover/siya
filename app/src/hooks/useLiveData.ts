@@ -30,6 +30,9 @@ export interface FuturesSnap { code: string; name: string; price: number | null;
 export interface InvestorSnap { foreign: number | null; institution: number | null; individual: number | null; }
 export interface ProgramSnap { index: string; time: string; arbt_net: number | null; nabt_net: number | null; total_net: number | null; }
 export interface RankItem { code?: string; name: string; change_rate?: number; avg_rate?: number; market?: string; up?: number; count?: number; price?: number | null; }
+/** 강한(약한) 테마·업종마다 가장 많이 오른(내린) 종목 1개 */
+export interface LeaderItem { group: string; code: string; name: string; change_rate: number }
+export interface Strength { strong: RankItem[]; weak: RankItem[]; leaders_up?: LeaderItem[]; leaders_down?: LeaderItem[] }
 export interface RelayStatus { ws_connected: boolean; ws_stocks: number; rest_stocks: number; rejected: string[]; lag_sec: number | null; last_tick: string | null; errors: number; heartbeat: string; sweep_sec?: number | null; stopped?: boolean; session_end?: string; }
 
 export interface LiveMarket {
@@ -38,8 +41,8 @@ export interface LiveMarket {
   usd?: FuturesSnap;            // KRX 미국달러선물 근월물 (5초)
   investors?: { kospi?: InvestorSnap; kosdaq?: InvestorSnap; futures?: InvestorSnap };
   program?: Record<string, ProgramSnap>;
-  sectors?: { strong: RankItem[]; weak: RankItem[] };
-  themes?: { strong: RankItem[]; weak: RankItem[] };
+  sectors?: Strength;
+  themes?: Strength;
   movers?: { up?: RankItem[]; down?: RankItem[] };
   status?: RelayStatus;
 }

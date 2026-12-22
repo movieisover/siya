@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import type { AppMode } from '../../App';
 import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../../lib/supabase';
+import Clock from '../common/Clock';
 
 interface HeaderProps {
   mode: AppMode;
@@ -157,6 +158,12 @@ export default function Header({ mode, onModeChange, onStockSelect, watchlistCou
         >
           관심종목{watchlistCount > 0 ? ` (${watchlistCount})` : ''}
         </button>
+        <button
+          className={`mode-tab ${mode === 'disclosure' ? 'active' : ''}`}
+          onClick={() => onModeChange('disclosure')}
+        >
+          공시
+        </button>
         {liveAllowed && (
           <button
             className={`mode-tab ${mode === 'live' ? 'active' : ''}`}
@@ -166,6 +173,7 @@ export default function Header({ mode, onModeChange, onStockSelect, watchlistCou
           </button>
         )}
       </div>
+      <Clock />
 
       <div className="search-box" ref={searchRef}>
         <span className="search-icon">🔍</span>

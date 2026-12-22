@@ -135,3 +135,44 @@ def test_sector_filter_and_futures_units():
     assert f["trade_value"] == 115080.6          # 천원 → 백만원 (화면 1,151억)
     u = P.futures_from_rest("A75612", {"futs_prpr": "1340.6", "acml_tr_pbmn": "31926683000"}, value_div=1_000_000)
     assert u["trade_value"] == 31926.7          # 원 → 백만원
+
+
+# ── 2026-12-22: 업종 종목 분류 · 대표 종목 · 1분봉 ──
+def _mst(code, name, kind, l, m, s, market):
+    tail = P.MASTER_TAIL[market]
+    return f"{code:<9}KR7{code}003{name:<40}" + f"{kind:<2}0{l}{m}{s}".ljust(tail)
+
+
+def test_sector_members_from_master():
+    k = [_mst("005930", "삼성전자", "ST", "0027", "0013", "0000", "K") + "\r\n",
+         _mst("069500", "KODEX 200", "EF", "0000", "0000", "0000", "K")]
+    assert P.sector_members_from_master(k, "K") == {"0027": ["005930"], "0013": ["005930"]}
+    q = [_mst("247540", "에코프로비엠", "ST", "1009", "1019", "0000", "Q"), _mst("035900", "JYP Ent.", "ST", "0015", "    ", "0000", "Q"), ""]
+    assert P.sector_members_from_master(q, "Q") == {"1009": ["247540"], "1019": ["247540"], "1015": ["035900"]}
+
+
+def test_leaders():
+    members = {"방산": ["000010", "000020", "000025"], "우주": ["000020", "000030"]}
+    names = {"000010": "가", "000020": "나", "000025": "나우", "000030": "다"}
+    q = {"000010": {"change_rate": 3, "trade_value": 5e8}, "000020": {"change_rate": 7, "trade_value": 5e8},
+         "000025": {"change_rate": 20, "trade_value": 5e8}, "000030": {"change_rate": 5, "trade_value": 5e8}}
+    r = P.leaders([{"name": "방산"}, {"name": "우주"}], members, q, names)
+    assert [(x["group"], x["name"]) for x in r] == [("방산", "나"), ("우주", "다")]     # 우선주 제외, 중복 종목은 차순위
+    assert P.leaders([{"name": "방산"}], members, q, names, "down") == []               # 내린 종목이 없으면 비움
+    q["000020"]["trade_value"] = 1e6
+    assert P.leaders([{"name": "방산"}], members, q, names)[0]["name"] == "가"          # 거래가 거의 없으면 제외
+
+
+def test_minute_bars():
+    import minute_bars as MB
+    b = MB.MinuteBars()
+    b.add("A", 100, 10, 539)                 # 장 시작 전 → 무시
+    b.add("A", 100, 10, 540); b.add("A", 105, 30, 540); b.add("A", 99, 50, 540)
+    b.add("A", 101, 80, 541); b.add("A", 100, 60, 540)   # 늦게 온 값 무시
+    assert b.take() == [("A", 540, 100, 105, 99, 99, 50)]
+    assert b.take(include_open=True) == [("A", 541, 101, 101, 101, 101, 30)]
+    b.add("B", 10, 5000, 700)                # 중간에 등록 → 하루 누적량이 한 봉에 몰리지 않는다
+    assert ("B", 700, 10, 10, 10, 10, 0) in b.take(include_open=True)
+    row = {"stck_bsop_date": "20261223", "stck_cntg_hour": "100100", "stck_oprc": "10", "stck_hgpr": "12", "stck_lwpr": "9", "stck_prpr": "11", "cntg_vol": "7"}
+    old = dict(row, stck_bsop_date="20261222"); late = dict(row, stck_cntg_hour="160000")
+    assert MB.bars_from_rest("A", [row, old, late], "20261223") == [("A", 601, 10, 12, 9, 11, 7)]

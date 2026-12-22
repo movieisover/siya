@@ -3,8 +3,8 @@ import { supabase } from '../lib/supabase';
 import {
   calculateThemeReliability,
   calculateThemeTiming,
-  calculateStockScore,
 } from '../lib/scoring';
+import { fetchStockMetrics, toListItem } from '../lib/stockMetrics';
 import type {
   ThemeReliability,
   ThemeTiming,
@@ -177,67 +177,14 @@ export function useThemeStocks(themeId: number | null) {
       return;
     }
 
-    const codes = mappings.map((m) => m.stock_code);
-
-    // 2. 병렬 fetch: 종목정보 + 최신 시세 + 최신 밸류에이션 + 최신 재무
-    const [stockRes, prices, valuations, financialsMap] = await Promise.all([
-      supabase.from('stocks').select('stock_code, stock_name, market').in('stock_code', codes),
-      fetchLatestPrices(codes),
-      fetchLatestValuations(codes),
-      fetchLatestFinancials(codes),
-    ]);
-
-    if (!stockRes.data) {
+    // 2. 점수·지표 (모든 화면 공용 원자료) — 종합점수 내림차순
+    try {
+      const rows = await fetchStockMetrics(mappings.map((m) => m.stock_code));
+      setStocks(rows.map(toListItem).sort((a, b) => b.total_score - a.total_score));
+    } catch (e) {
+      console.error('테마 종목 조회 실패', e);
       setStocks([]);
-      setLoading(false);
-      return;
     }
-
-    // 테마 내 평균 PER 계산 (이상치 제외: 0 < PER ≤ 100)
-    const validThemePers = Object.values(valuations)
-      .filter((v) => v?.per && v.per > 0 && v.per <= 100)
-      .map((v) => v!.per!);
-    const themeAvgPer = validThemePers.length > 0
-      ? validThemePers.reduce((a, b) => a + b, 0) / validThemePers.length
-      : null;
-
-    const items: StockListItem[] = stockRes.data.map((s) => {
-      const price = prices[s.stock_code];
-      const val = valuations[s.stock_code];
-      const fin = financialsMap[s.stock_code];
-
-      // 종합점수 계산
-      const score = calculateStockScore(s.stock_code, {
-        roe: fin?.current?.roe ?? null,
-        roa: fin?.current?.roa ?? null,
-        operatingMargin: fin?.current?.operating_margin ?? null,
-        pbr: val?.pbr ?? null,
-        per: val?.per ?? null,
-        sectorAvgPer: themeAvgPer, // 테마 내 평균 PER
-        prevRoe: fin?.prev?.roe ?? null,
-        prevOperatingMargin: fin?.prev?.operating_margin ?? null,
-        prevPbr: null, // 전년 PBR은 추후
-      });
-
-      return {
-        stock_code: s.stock_code,
-        stock_name: s.stock_name,
-        market: s.market,
-        close: price?.close ?? 0,
-        change_pct: price?.changePct ?? 0,
-        per: val?.per ?? null,
-        pbr: val?.pbr ?? null,
-        roe: fin?.current?.roe ?? null,
-        debt_ratio: null,
-        div_yield: null,
-        eps_basis: val?.eps_basis ?? null,
-        total_score: score.total_score,
-      };
-    });
-
-    // 종합점수 내림차순 정렬
-    items.sort((a, b) => b.total_score - a.total_score);
-    setStocks(items);
     setLoading(false);
   }
 
@@ -357,64 +304,6 @@ async function fetchInvestorTrading(codes: string[]): Promise<Record<string, Inv
     }
     for (const [code, total] of Object.entries(byCode)) {
       result[code] = { totalNetBuy: total };
-    }
-  }
-  return result;
-}
-
-interface ValInfo {
-  per: number | null;
-  pbr: number | null;
-  eps_basis: string | null;
-}
-
-async function fetchLatestValuations(codes: string[]): Promise<Record<string, ValInfo>> {
-  const result: Record<string, ValInfo> = {};
-  const { data } = await supabase
-    .from('valuation')
-    .select('stock_code, per, pbr, eps_basis, trade_date')
-    .in('stock_code', codes)
-    .order('trade_date', { ascending: false });
-
-  if (data) {
-    for (const row of data) {
-      if (!result[row.stock_code]) {
-        result[row.stock_code] = { per: row.per, pbr: row.pbr, eps_basis: row.eps_basis };
-      }
-    }
-  }
-  return result;
-}
-
-interface FinInfo {
-  current: { roe: number | null; roa: number | null; operating_margin: number | null };
-  prev: { roe: number | null; operating_margin: number | null } | null;
-}
-
-async function fetchLatestFinancials(codes: string[]): Promise<Record<string, FinInfo>> {
-  const result: Record<string, FinInfo> = {};
-  const { data } = await supabase
-    .from('financials')
-    .select('stock_code, fiscal_year, roe, roa, operating_margin')
-    .in('stock_code', codes)
-    .eq('fiscal_quarter', 'FY')
-    .order('fiscal_year', { ascending: false });
-
-  if (data) {
-    const byCode: Record<string, Array<{ fiscal_year: number; roe: number | null; roa: number | null; operating_margin: number | null }>> = {};
-    for (const row of data) {
-      if (!byCode[row.stock_code]) byCode[row.stock_code] = [];
-      if (byCode[row.stock_code].length < 2) {
-        byCode[row.stock_code].push(row);
-      }
-    }
-    for (const [code, rows] of Object.entries(byCode)) {
-      const current = rows[0];
-      const prev = rows[1] || null;
-      result[code] = {
-        current: { roe: current.roe, roa: current.roa, operating_margin: current.operating_margin },
-        prev: prev ? { roe: prev.roe, operating_margin: prev.operating_margin } : null,
-      };
     }
   }
   return result;

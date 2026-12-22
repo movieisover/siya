@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.join(HERE, '..', 'data', 'collectors'))
 import kis_api                        # noqa: E402  (토큰 공유·REST 호출·0.4초 간격)
 from utils import get_supabase        # noqa: E402
 import kis_live_parse as P            # noqa: E402
+import minute_bars as MB              # noqa: E402
 
 # ── KIS REST: 여러 스레드가 동시에 호출해도 '시작 간격'만 지키는 제한기 + 토큰 캐시 ──
 # kis_api.kis_get 은 호출마다 DB에서 토큰을 읽고(왕복 지연) 전역 변수로 간격을 재서 스레드 안전하지 않다.
@@ -96,6 +97,8 @@ def install_rest_limiter(interval):
 KST = timezone(timedelta(hours=9))
 WS_URL = "ws://ops.koreainvestment.com:21000/tryitout"
 FUTURES_MASTER_URL = "https://new.real.download.dws.co.kr/common/master/fo_idx_code_mts.mst.zip"
+STOCK_MASTER_URLS = {"K": "https://new.real.download.dws.co.kr/common/master/kospi_code.mst.zip",
+                     "Q": "https://new.real.download.dws.co.kr/common/master/kosdaq_code.mst.zip"}
 COMMODITY_MASTER_URL = "https://new.real.download.dws.co.kr/common/master/fo_com_code.mst.zip"
 TOPIC = "siya:live"
 
@@ -114,7 +117,8 @@ SWEEP_WORKERS = int(os.getenv("LIVE_SWEEP_WORKERS", "3"))   # 전 종목 순회 
 BROADCAST_EVERY = 1.0          # 초
 DB_EVERY = 5.0
 WATCHLIST_EVERY = 30.0
-VERSION = "2026-12-16d"
+BARS_EVERY = 15.0              # 1분봉 저장 간격 (진행 중인 봉 포함)
+VERSION = "2026-12-22a"
 
 
 def now_kst():
@@ -154,6 +158,8 @@ class State:
         self.sweep_sec = None
         self.sweep_rounds = 0
         self.started_at = now_kst().isoformat()
+        self.bars = MB.MinuteBars()      # 등록 종목 1분봉
+        self.names = {}                  # 종목코드 → 이름 (대표 종목 표시용)
 
     def put_quote(self, row):
         code = row.get("stock_code")
@@ -168,6 +174,9 @@ class State:
             self.quotes[code] = row
             self.dirty_bc.add(code)
             self.dirty_db.add(code)
+        n = now_kst()
+        m = MB.minute_of(row.get("exec_time")) if row["source"] == "ws" else n.hour * 60 + n.minute
+        self.bars.add(code, row["price"], row.get("volume"), m)
 
     def put_sweep(self, rows):
         """전 종목 순회 결과 — DB 스냅샷에만 쓴다(브로드캐스트 안 함). 웹소켓·초과 조회 종목은 건너뛴다."""
@@ -241,6 +250,32 @@ class Sink:
             S.errors += 1
             log(f"⚠️ DB 저장 오류: {e.__class__.__name__}: {str(e)[:120]}")
 
+    # ── 1분봉 (live_minutes — 당일치만) ──
+    def save_bars(self, rows):
+        if not self.write or not rows:
+            return
+        day = now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
+        data = {}
+        for c, m, o, h, l, cl, v in rows:      # 같은 봉이 두 번 있으면 뒤의 값(최신)만
+            data[(c, m)] = {"stock_code": c, "minute": (day + timedelta(minutes=m)).isoformat(),
+                            "open": o, "high": h, "low": l, "close": cl, "volume": v}
+        data = list(data.values())
+        try:
+            for i in range(0, len(data), 500):
+                self.sb.table("live_minutes").upsert(data[i:i + 500], on_conflict="stock_code,minute").execute()
+        except Exception as e:
+            S.errors += 1
+            log(f"⚠️ 1분봉 저장 오류: {e.__class__.__name__}: {str(e)[:120]}")
+
+    def clear_old_bars(self):
+        if not self.write:
+            return
+        day = now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
+        try:
+            self.sb.table("live_minutes").delete().lt("minute", day.isoformat()).execute()
+        except Exception as e:
+            log(f"⚠️ 지난 1분봉 정리 실패: {e.__class__.__name__}: {str(e)[:120]}")
+
     def load_watch_union(self):
         """모든 사용자의 실시간 종목 합집합. 많이 고른 종목 → 먼저 등록된 종목 순 (규칙 13: PK 정렬)"""
         rows, off = [], 0
@@ -262,9 +297,10 @@ class Sink:
         """전 종목(상장 중) 코드 — 규칙 13: PK 정렬"""
         codes, off = [], 0
         while True:
-            res = (self.sb.table("stocks").select("stock_code").eq("is_active", True)
+            res = (self.sb.table("stocks").select("stock_code, stock_name").eq("is_active", True)
                    .order("stock_code").range(off, off + 999).execute())
             codes += [r["stock_code"] for r in res.data]
+            S.names.update({r["stock_code"]: r["stock_name"] for r in res.data})
             if len(res.data) < 1000:
                 break
             off += 1000
@@ -308,6 +344,72 @@ def rest_multprice(codes):
     return out
 
 
+def load_sector_members():
+    """업종지수 → 종목코드 (KIS 종목 마스터). 실패하면 빈 값 — 대표 종목 칸만 비고 나머지는 정상"""
+    out = {}
+    for mk, url in STOCK_MASTER_URLS.items():
+        try:
+            r = requests.get(url, timeout=(5, 30))
+            r.raise_for_status()
+            z = zipfile.ZipFile(io.BytesIO(r.content))
+            text = z.read(z.namelist()[0]).decode("cp949", errors="replace")
+            m = P.sector_members_from_master(text.split("\n"), mk)
+            log(f"업종 종목 분류 {'코스피' if mk == 'K' else '코스닥'}: 업종 {len(m)}개 · 종목 {len({c for v in m.values() for c in v})}개")
+            out.update(m)
+        except Exception as e:
+            log(f"⚠️ 업종 종목 분류 실패({mk}): {e.__class__.__name__}: {str(e)[:100]}")
+    return out
+
+
+class BarBackfill(threading.Thread):
+    """장중에 새로 등록된 종목·중계 재시작 때 그날 앞부분 1분봉을 채운다 (30개씩 거꾸로, 종목당 최대 13회)"""
+
+    def __init__(self, sink):
+        super().__init__(daemon=True)
+        self.sink = sink
+        self.stop = threading.Event()
+        self.done = set()
+
+    def fill(self, code):
+        n = now_kst()
+        today = n.strftime("%Y%m%d")
+        m = min(n.hour * 60 + n.minute, MB.CLOSE_MIN)
+        rows = []
+        while m >= MB.OPEN_MIN and not self.stop.is_set():
+            d = kis_api.kis_get(f"{Q}/inquire-time-itemchartprice", "FHKST03010200", {
+                "FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": code,
+                "FID_INPUT_HOUR_1": f"{m // 60:02d}{m % 60:02d}00", "FID_PW_DATA_INCU_YN": "N", "FID_ETC_CLS_CODE": ""})
+            got = MB.bars_from_rest(code, (d or {}).get("output2"), today)
+            if not got:
+                break
+            rows += got
+            first = min(b[1] for b in got)
+            if first >= m:
+                break
+            m = first - 1
+            time.sleep(0.3)                     # 시세 순회에 자리를 양보
+        now_m = now_kst().hour * 60 + now_kst().minute
+        self.sink.save_bars([b for b in rows if b[1] < now_m])   # 진행 중인 봉은 체결로 만든 값이 우선
+
+    def run(self):
+        while not self.stop.is_set():
+            n = now_kst()
+            # 09:01 이전 등록분은 체결로 처음부터 만들어지므로 채울 것이 없다
+            if n.hour * 60 + n.minute < MB.OPEN_MIN + 1:
+                self.done |= set(S.ws_codes) | set(S.rest_codes)
+            else:
+                for code in [c for c in S.ws_codes + S.rest_codes if c not in self.done]:
+                    try:
+                        self.fill(code)
+                    except Exception as e:
+                        S.errors += 1
+                        log(f"⚠️ 1분봉 채우기 오류 {code}: {e.__class__.__name__}: {str(e)[:100]}")
+                    self.done.add(code)
+                    if self.stop.is_set():
+                        break
+            self.stop.wait(5)
+
+
 class RestWorker(threading.Thread):
     def __init__(self, sink, futures_code, usd_code=None):
         super().__init__(daemon=True)
@@ -318,6 +420,7 @@ class RestWorker(threading.Thread):
         self.stop = threading.Event()
         self.themes = {}
         self.theme_quotes = {}
+        self.sector_members = {}
         self.next = {}
 
     def due(self, name, every):
@@ -402,7 +505,16 @@ class RestWorker(threading.Thread):
             strong.sort(key=lambda x: x["change_rate"], reverse=True)
             weak.sort(key=lambda x: x["change_rate"])
             if strong or weak:
-                S.put_market("sectors", {"strong": strong[:5], "weak": weak[:5]})
+                strong, weak = strong[:5], weak[:5]
+                data = {"strong": strong, "weak": weak}
+                if not self.sector_members and self.due("sector_members", 600):
+                    self.sector_members = load_sector_members()
+                if self.sector_members and S.sweep_rounds > 0:
+                    with S.lock:
+                        quotes = dict(S.quotes)
+                    data["leaders_up"] = P.leaders(strong, self.sector_members, quotes, S.names, "up")
+                    data["leaders_down"] = P.leaders(weak, self.sector_members, quotes, S.names, "down")
+                S.put_market("sectors", data)
 
         # 강세·약세 종목 (60초): 등락률 순위, 거래량 10만주 이상·ETF/우선주 등 제외
         if self.due("ranking", 60):
@@ -432,7 +544,10 @@ class RestWorker(threading.Thread):
                 for c, q in S.quotes.items():
                     self.theme_quotes[c] = q
             strong, weak = P.theme_strength(self.themes, self.theme_quotes)
-            S.put_market("themes", {"strong": strong, "weak": weak})
+            S.put_market("themes", {
+                "strong": strong, "weak": weak,
+                "leaders_up": P.leaders(strong, self.themes, self.theme_quotes, S.names, "up"),
+                "leaders_down": P.leaders(weak, self.themes, self.theme_quotes, S.names, "down")})
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -661,9 +776,12 @@ async def main_async(args):
     sweep = SweepWorker(sink)
     if SWEEP:
         sweep.start()
+    await asyncio.to_thread(sink.clear_old_bars)
+    backfill = BarBackfill(sink)
+    backfill.start()
     ws_task = asyncio.create_task(ws.run(stop))
 
-    last_db = last_watch = 0.0
+    last_db = last_watch = last_bars = 0.0
     while True:
         await asyncio.sleep(BROADCAST_EVERY)
         t = time.time()
@@ -696,6 +814,10 @@ async def main_async(args):
             q2, m2 = S.take("db")
             await asyncio.to_thread(sink.save, q2, m2)
 
+        if t - last_bars >= BARS_EVERY:
+            last_bars = t
+            await asyncio.to_thread(sink.save_bars, S.bars.take(include_open=True))
+
         if not args.force and not in_session():
             log("장 종료 시간 — 중계를 마칩니다.")
             break
@@ -703,6 +825,8 @@ async def main_async(args):
     stop.set()
     rest.stop.set()
     sweep.stop.set()
+    backfill.stop.set()
+    sink.save_bars(S.bars.take(include_open=True))
     st = status_payload(ws); st["ws_connected"] = False; st["stopped"] = True
     S.put_market("status", st)
     q2, m2 = S.take("db")

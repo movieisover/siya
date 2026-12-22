@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { StockListItem } from '../../types/stock';
+import { averagePer } from '../../lib/stockMetrics';
 import { EpsBasisBadge } from '../common/EpsBasisBadge';
 import { useIntradayQuotes, applyIntraday, intradayLabel } from '../../hooks/useIntradayQuotes';
 
@@ -23,6 +24,8 @@ interface MobileStockListProps {
   emptyMessage?: string;
   /** 편집 모드: 행에 ✕ 제거 버튼 표시 */
   editMode?: boolean;
+  /** 제목 옆에 목록 평균 PER 표시 (테마 화면) */
+  showAvgPer?: boolean;
   onRemoveStock?: (code: string) => void;
   /** 정렬 칩 아래, 리스트 위에 끼워넣을 노드 (종목 추가 검색바 등) */
   addBar?: React.ReactNode;
@@ -30,7 +33,7 @@ interface MobileStockListProps {
 
 export default function MobileStockList({
   stocks: baseStocks, loading, title, selectedCode, onStockSelect, emptyMessage = '종목이 없습니다',
-  editMode = false, onRemoveStock, addBar,
+  editMode = false, onRemoveStock, addBar, showAvgPer = false,
 }: MobileStockListProps) {
   const [sortKey, setSortKey] = useState<SortKey>('total_score');
   const [sortDesc, setSortDesc] = useState(true);
@@ -79,7 +82,7 @@ export default function MobileStockList({
       {/* 헤더: 제목 + 종목 수 */}
       <div className="mobile-list-header">
         <span>{title}{intradayTag && <span className="intraday-tag">● {intradayTag}</span>}</span>
-        <span className="mobile-list-count">{stocks.length}개</span>
+        <span className="mobile-list-count">{showAvgPer && averagePer(stocks) !== null && `평균 PER ${averagePer(stocks)!.toFixed(1)} · `}{stocks.length}개</span>
       </div>
 
       {/* 정렬 칩 (종목이 있을 때만) */}

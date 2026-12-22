@@ -113,6 +113,7 @@ export default function MobileThemeView({ selectedStockCode, selectedThemeId, on
           }}
           emptyMessage={stockEdit ? '아래에서 종목을 검색해 추가하세요' : '이 테마에 매핑된 종목이 없습니다'}
           editMode={stockEdit}
+          showAvgPer
           onRemoveStock={handleRemoveStock}
           addBar={stockEdit ? (
             <StockAddSearch

@@ -1,19 +1,16 @@
 import { useState } from 'react';
 import { useWatchlist } from '../../hooks/useWatchlist';
-import type { AppMode } from '../../App';
 import RightPanel from '../layout/RightPanel';
 import MobileChartLayer from './MobileChartLayer';
 
 interface MobileStockDetailProps {
   stockCode: string;
-  mode: AppMode;
-  selectedThemeId: number | null;
   stockName?: string;
   onBack: () => void;
 }
 
 export default function MobileStockDetail({
-  stockCode, mode, selectedThemeId, stockName, onBack,
+  stockCode, stockName, onBack,
 }: MobileStockDetailProps) {
   const watchlist = useWatchlist();
   const isWatched = watchlist.isWatched(stockCode);
@@ -34,8 +31,6 @@ export default function MobileStockDetail({
       <div className="mobile-detail-content">
         <RightPanel
           stockCode={stockCode}
-          mode={mode}
-          selectedThemeId={selectedThemeId}
           isWatched={isWatched}
           watchMemo={watchMemo}
           onWatchToggle={(code, watched) =>

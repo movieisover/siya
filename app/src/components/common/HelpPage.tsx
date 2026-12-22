@@ -21,6 +21,7 @@ export default function HelpPage({ onClose }: HelpPageProps) {
 
             <div className="help-subsection">
               <h4>품질 점수 (50점 만점) — "이 기업이 얼마나 잘 벌고 있나?"</h4>
+              <p>최근 4개 분기(TTM)를 합산한 실적으로 계산합니다. 분기 자료가 없는 일부 종목만 직전 사업연도 기준입니다.</p>
               <table className="help-table">
                 <thead><tr><th>항목</th><th>배점</th><th>의미</th><th>계산</th></tr></thead>
                 <tbody>
@@ -37,25 +38,17 @@ export default function HelpPage({ onClose }: HelpPageProps) {
                 <thead><tr><th>항목</th><th>배점</th><th>의미</th><th>계산</th></tr></thead>
                 <tbody>
                   <tr><td>PBR 점수</td><td>10점</td><td>순자산 대비 주가 할인율. 1 미만이면 "청산가치 이하"</td><td>PBR 낮을수록 고득점</td></tr>
-                  <tr><td>PER 상대점수</td><td>10점</td><td>비교 그룹 내에서 상대적으로 얼마나 저평가인지</td><td>평균 PER 대비 낮을수록 고득점</td></tr>
+                  <tr><td>PER 상대점수</td><td>10점</td><td>같은 업종 안에서 상대적으로 얼마나 저평가인지</td><td>업종 평균 PER 대비 낮을수록 고득점</td></tr>
                 </tbody>
               </table>
-              <p style={{marginTop: '8px', fontSize: '13px'}}><strong>⚠️ PER 상대점수는 모드에 따라 비교 기준이 다릅니다:</strong></p>
-              <table className="help-table">
-                <thead><tr><th>모드</th><th>PER 비교 기준</th><th>이유</th></tr></thead>
-                <tbody>
-                  <tr><td><strong>테마 분석</strong></td><td>선택한 테마 내 평균 PER</td><td>같은 테마 종목들 사이에서 비교</td></tr>
-                  <tr><td><strong>스크리너</strong></td><td>필터 통과 종목 전체 평균 PER</td><td>시장 전체에서 비교</td></tr>
-                  <tr><td><strong>관심종목 / 검색</strong></td><td>KRX 업종 평균 PER</td><td>같은 산업 내에서 비교</td></tr>
-                </tbody>
-              </table>
-              <p className="help-note">* 따라서 같은 종목이라도 테마/스크리너/검색에서 종합점수가 약간 다를 수 있습니다. 이는 비교 대상 그룹이 다르기 때문입니다.</p>
+              <p style={{marginTop: '8px', fontSize: '13px'}}><strong>PER은 KRX 업종 평균과 비교합니다.</strong> 테마·스크리너·관심종목·실시간 어디에서 보든 같은 종목은 점수가 같습니다. 테마 화면의 '테마 평균 PER'은 참고용이며 점수에는 쓰지 않습니다.</p>
+              <p className="help-note">* 적자 기업(PER 산정 불가)은 PER 점수가 0점입니다.</p>
               <p style={{marginTop: '8px', fontSize: '13px'}}><strong>PER 옆 배지(<span className="eps-basis-badge eps-basis-ttm">TTM</span> / <span className="eps-basis-badge eps-basis-annual">연간</span>)</strong> — PER 산정에 쓴 이익 기준입니다. <strong>TTM</strong>은 최근 4개 분기 합산 이익(최신 실적 반영), <strong>연간</strong>은 직전 사업연도 이익입니다. 대부분 TTM이며, 분기 데이터가 없거나 비(非)12월 결산 등 일부 종목만 연간으로 표시됩니다.</p>
             </div>
 
             <div className="help-subsection">
               <h4>개선 점수 (30점 만점) — "재무가 좋아지고 있나?"</h4>
-              <p>현재 수치가 낮더라도 "점점 나아지고 있는" 종목을 찾아내는 지표입니다.</p>
+              <p>최근 4개 분기 실적을 <strong>1년 전 같은 기간</strong>과 비교합니다. 현재 수치가 낮더라도 "점점 나아지고 있는" 종목을 찾아내는 지표입니다.</p>
               <table className="help-table">
                 <thead><tr><th>항목</th><th>배점</th><th>의미</th><th>계산</th></tr></thead>
                 <tbody>
@@ -64,12 +57,12 @@ export default function HelpPage({ onClose }: HelpPageProps) {
                   <tr><td>PBR 하락</td><td>6점</td><td>주가가 가치 대비 더 싸졌는지</td><td>전년 대비 -0.6 = 6점 만점</td></tr>
                 </tbody>
               </table>
-              <p className="help-note">* 개선만 반영합니다 (악화 시 0점, 감점은 없음)</p>
+              <p className="help-note">* 개선만 반영합니다 (악화 시 0점, 감점은 없음). 1년 전 자료가 없는 항목도 0점입니다</p>
             </div>
 
             <div className="help-example">
-              <strong>예시: 삼성전자</strong> (ROE 15.2%, ROA 8.5%, 영업이익률 12.3%, PBR 1.42, PER 12.3)
-              <br />→ 품질 40.25점 + 밸류 8.8점 + 개선 8.7점 = <strong>57.75점</strong> / 100점
+              <strong>예시: 삼성전자</strong> (2026.12.22 — ROE 35.2%, ROA 27.0%, 영업이익률 46.1%, PBR 2.46, PER 4.91 · 업종 평균 15.2)
+              <br />→ 품질 50점 + 밸류 8.4점 + 개선 24점 = <strong>82.4점</strong> / 100점
             </div>
           </section>
 
@@ -271,7 +264,7 @@ export default function HelpPage({ onClose }: HelpPageProps) {
                 <tr>
                   <td>ROE / ROA / 영업이익률 / 부채비율</td>
                   <td>자체 계산</td>
-                  <td><span className="data-badge data-badge-yearly">재무제표 수집 시</span></td>
+                  <td><span className="data-badge data-badge-yearly">분기 실적 수집 시</span></td>
                   <td>핵심 지표</td>
                 </tr>
                 <tr>

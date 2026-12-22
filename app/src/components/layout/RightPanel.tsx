@@ -2,7 +2,6 @@ import { useState, useRef, useEffect } from 'react';
 import { useStockDetail } from '../../hooks/useStockDetail';
 import { askSiyaAi, type AiMessage } from '../../lib/ai';
 import type { Financials, StockScore } from '../../types/stock';
-import type { AppMode } from '../../App';
 import type { StockDetailData, CompetitorItem, CompetitorsData, DividendItem } from '../../hooks/useStockDetail';
 import Tooltip from '../common/Tooltip';
 import { EpsBasisBadge } from '../common/EpsBasisBadge';
@@ -16,8 +15,6 @@ import { useIntradayQuotes, intradayLabel } from '../../hooks/useIntradayQuotes'
 
 interface RightPanelProps {
   stockCode: string | null;
-  mode: AppMode;
-  selectedThemeId: number | null;
   isWatched: boolean;
   watchMemo: string | null;
   onWatchToggle: (code: string, watched: boolean) => void;
@@ -25,8 +22,8 @@ interface RightPanelProps {
   onChartOpen?: () => void;
 }
 
-export default function RightPanel({ stockCode, mode, selectedThemeId, isWatched, watchMemo, onWatchToggle, onMemoUpdate, onChartOpen }: RightPanelProps) {
-  const { data, loading } = useStockDetail(stockCode, mode, selectedThemeId);
+export default function RightPanel({ stockCode, isWatched, watchMemo, onWatchToggle, onMemoUpdate, onChartOpen }: RightPanelProps) {
+  const { data, loading } = useStockDetail(stockCode);
   const { data: investorData } = useInvestorData(stockCode);
   const { data: fxData } = useFxSensitivity(stockCode);
   const { quotes: liveQuotes } = useIntradayQuotes(stockCode ? [stockCode] : []);
@@ -63,7 +60,7 @@ export default function RightPanel({ stockCode, mode, selectedThemeId, isWatched
     );
   }
 
-  const { stock, price, valuation, financials, technical, score, sectorAvg, week52, competitors, dividends } = data;
+  const { stock, price, valuation, financials, technical, metrics, score, sectorAvg, week52, competitors, dividends } = data;
   const latestFin = financials[0];
 
   return (
@@ -193,24 +190,28 @@ PER / PBR: 밸류에이션 지표
 DPS(주당배당금): 1주당 받는 배당금 (원)
 
 데이터:
-• ROE/ROA/부채비율: DART 재무제표 기반 자체 계산 (연 1회)
+• ROE/ROA: 최근 4개 분기(TTM) 합산 이익 기준, 분기 실적 수집 시 갱신
+  (분기 자료가 없는 일부 종목은 '연간')
+• 부채비율: 최근 사업연도 말 기준
 • PER/PBR: 자체 계산, 매일 16:00 자동 갱신
 • 배당수익률/DPS: 한국투자증권 API, 매주 월 17:00 자동 갱신`} />
             </div>
             <div className="metric-grid">
               <MetricCard
                 label="ROE"
-                value={latestFin?.roe}
+                badge={<EpsBasisBadge basis={metrics?.fin_basis} />}
+                value={metrics?.roe}
                 unit="%"
                 sub={sectorAvg.roe !== null ? `업종 평균 ${sectorAvg.roe}%` : undefined}
-                color={getMetricColor(latestFin?.roe, sectorAvg.roe, 'higher')}
+                color={getMetricColor(metrics?.roe, sectorAvg.roe, 'higher')}
               />
               <MetricCard
                 label="ROA"
-                value={latestFin?.roa}
+                badge={<EpsBasisBadge basis={metrics?.fin_basis} />}
+                value={metrics?.roa}
                 unit="%"
                 sub="총자산이익률"
-                color={latestFin?.roa && latestFin.roa >= 5 ? 'good' : 'normal'}
+                color={metrics?.roa && metrics.roa >= 5 ? 'good' : 'normal'}
               />
               <MetricCard
                 label="PER"
@@ -322,13 +323,13 @@ MACD: 상승 = 상승 추세 / 하락 = 하락 추세
 데이터: 화면 표시 시 자체 계산`} />
             </div>
               <div className="comparison-bars">
-                {sectorAvg.roe !== null && latestFin?.roe !== null && latestFin?.roe !== undefined && (
+                {sectorAvg.roe !== null && metrics?.roe !== null && metrics?.roe !== undefined && (
                   <ComparisonBar
                     label="ROE"
-                    value={latestFin.roe}
+                    value={metrics.roe}
                     avg={sectorAvg.roe}
                     unit="%"
-                    maxVal={Math.max(latestFin.roe, sectorAvg.roe) * 1.3}
+                    maxVal={Math.max(metrics.roe, sectorAvg.roe) * 1.3}
                     betterWhen="higher"
                   />
                 )}
@@ -395,13 +396,12 @@ function ScoreSection({ score }: { score: StockScore }) {
 
 품질(50) + 밸류에이션(20) + 개선(30) = 100점
 
-⚠️ PER 상대점수 비교 기준:
-• 테마 모드: 테마 내 평균 PER
-• 스크리너: 시장 평균 PER
-• 관심종목/검색: KRX 업종 평균 PER
-→ 모드에 따라 점수가 다를 수 있습니다
+품질·개선은 최근 4개 분기(TTM) 실적 기준이며,
+전년 비교는 1년 전 같은 기간과 비교합니다.
+PER은 업종 평균과 비교합니다.
+→ 어느 화면에서 보든 같은 종목은 점수가 같습니다
 
-데이터: 화면 표시 시 자체 계산`} />
+데이터: 매일 장 마감 후 갱신`} />
       </div>
       <div className="score-bars">
         <ScoreBar label="품질" value={score.quality_score} max={50} color="var(--color-green)" tooltip="기업이 얼마나 잘 벌고 있는지 평가합니다.
@@ -410,13 +410,13 @@ ROE(자기자본수익률, 만점 20)
 + 영업이익률(만점 15)" />
         <ScoreBar label="밸류에이션" value={score.valuation_score} max={20} color="#a78bfa" tooltip="주가가 실제 가치 대비 얼마나 저평가인지 평가합니다.
 PBR 점수(순자산 대비 할인율, 만점 10)
-+ PER 상대점수(평균 대비, 만점 10)
++ PER 상대점수(업종 평균 대비, 만점 10)
 
-PER 비교 기준은 모드에 따라 다름:
-테마=테마평균 / 스크리너=시장평균 / 기타=업종평균" />
+적자 기업은 PER 점수가 0점입니다." />
         <ScoreBar label="개선" value={score.improvement_score} max={30} color="var(--color-yellow)" tooltip="재무가 전년대비 나아지고 있는지 평가합니다.
 ‘지금은 별로지만 좋아지는 중’인 종목 발굴용.
-ROE개선(12) + 영업이익률개선(12) + PBR하락(6)" />
+ROE개선(12) + 영업이익률개선(12) + PBR하락(6)
+1년 전 자료가 없는 항목은 0점입니다." />
       </div>
     </div>
   );
@@ -520,8 +520,7 @@ function CompetitorsSection({ data }: { data: CompetitorsData }) {
 ★ = 현재 선택 종목 (상위 5위 밖이면 마지막 행에 추가)
 마지막 행 = 업종 전체 평균 (상위 5개만이 아닌 전체)
 
-점수는 표시하지 않고 원본 수치만 표시해
-상단 종합점수와 기준이 달라도 혼란 없습니다.`} />
+ROE·영업이익률은 최근 4개 분기 기준입니다.`} />
       </div>
       <div className="competitors-table">
         <div className="competitors-row competitors-header">

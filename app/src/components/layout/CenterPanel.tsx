@@ -9,6 +9,7 @@ import { supabase } from '../../lib/supabase';
 import CandleChart from '../stock-detail/CandleChart';
 import SupplyChart from '../stock-detail/SupplyChart';
 import { EpsBasisBadge } from '../common/EpsBasisBadge';
+import { averagePer } from '../../lib/stockMetrics';
 import { useIntradayQuotes, applyIntraday, intradayLabel } from '../../hooks/useIntradayQuotes';
 
 interface CenterPanelProps {
@@ -169,6 +170,9 @@ export default function CenterPanel({ mode, selectedThemeId, selectedStockCode, 
 
       <div className="section-title">
         {title}
+        {mode === 'theme' && averagePer(stocks) !== null && (
+          <span className="theme-avg-per" title="이 테마 종목들의 평균 PER (적자·100 초과 제외). 참고용이며, 점수는 업종 평균 PER로 계산합니다.">테마 평균 PER {averagePer(stocks)!.toFixed(1)}</span>
+        )}
         {intradayTag && (
           <span className="intraday-tag" title="가격·등락률·PER·PBR·배당은 장중 값(약 10~30초 지연). 점수와 필터는 종가 기준입니다.">
             ● {intradayTag}

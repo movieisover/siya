@@ -755,6 +755,25 @@ def update_stock_status_step():
 
 
 # ══════════════════════════════════════════════
+# 종합점수 원자료 갱신 (stock_metrics_mv)
+# ══════════════════════════════════════════════
+
+def refresh_stock_metrics():
+    """화면이 쓰는 점수 원자료(ROE·PER·업종평균 등)를 다시 모은다. docs/sql/2026-12-22_stock_metrics.sql
+    안 하면 화면의 점수·종가가 전날에 머문다. 약 20초. 실패해도 나머지 수집은 계속한다."""
+    for attempt in range(1, 4):
+        try:
+            supabase.rpc('refresh_stock_metrics', {}).execute()
+            print("✅ 종합점수 원자료 갱신 완료\n")
+            return True
+        except Exception as e:
+            print(f"  ⚠️ 종합점수 원자료 갱신 실패 ({attempt}/3): {str(e)[:200]}")
+            if attempt < 3:
+                time.sleep(30)
+    return False
+
+
+# ══════════════════════════════════════════════
 # 메인 실행
 # ══════════════════════════════════════════════
 
@@ -768,6 +787,7 @@ if __name__ == '__main__':
     update_prices()
     update_valuation()
     update_preferred_stocks()
+    refresh_stock_metrics()       # 화면이 당일 종가·점수를 빨리 보게 여기서 먼저
     update_technical()
     update_investor()
     # update_fx_step()  — 제거(2026-09-23): ECOS가 GitHub 클라우드(Azure) IP를 차단해 INFO-100 항상 실패.

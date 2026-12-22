@@ -6,7 +6,7 @@ import type { StockDetailData } from '../hooks/useStockDetail';
 
 /** 종목 DB 데이터를 시스템 프롬프트용 컨텍스트로 변환 */
 function buildStockContext(detail: StockDetailData): string {
-  const { stock, price, valuation, financials, score, sectorAvg } = detail;
+  const { stock, price, valuation, financials, metrics, score, sectorAvg } = detail;
   const latestFin = financials[0];
 
   let ctx = `## 분석 대상 종목\n`;
@@ -27,17 +27,17 @@ function buildStockContext(detail: StockDetailData): string {
   ctx += `- 밸류에이션 (20점 만점): ${score.valuation_score.toFixed(1)}점\n`;
   ctx += `- 개선 (30점 만점): ${score.improvement_score.toFixed(1)}점\n\n`;
 
-  if (latestFin) {
-    ctx += `## 최신 재무지표 (${latestFin.fiscal_year}년)\n`;
-    ctx += `- ROE: ${latestFin.roe ?? '-'}%\n`;
-    ctx += `- ROA: ${latestFin.roa ?? '-'}%\n`;
-    ctx += `- 영업이익률: ${latestFin.operating_margin ?? '-'}%\n`;
-    ctx += `- 부채비율: ${latestFin.debt_ratio ?? '-'}%\n\n`;
+  if (metrics || latestFin) {
+    ctx += `## 최신 재무지표 (${metrics?.fin_basis === 'ttm' ? '최근 4개 분기 합산' : `${latestFin?.fiscal_year ?? '-'}년`}, 부채비율은 최근 사업연도 말)\n`;
+    ctx += `- ROE: ${metrics?.roe ?? '-'}%\n`;
+    ctx += `- ROA: ${metrics?.roa ?? '-'}%\n`;
+    ctx += `- 영업이익률: ${metrics?.operating_margin ?? '-'}%\n`;
+    ctx += `- 부채비율: ${metrics?.debt_ratio ?? latestFin?.debt_ratio ?? '-'}%\n\n`;
   }
 
   if (valuation) {
     ctx += `## 밸류에이션\n`;
-    ctx += `- PER: ${valuation.per ?? '-'}\n`;
+    ctx += `- PER: ${valuation.per === 0 ? '적자' : valuation.per ?? '-'}\n`;
     ctx += `- PBR: ${valuation.pbr ?? '-'}\n`;
     ctx += `- 배당수익률: ${valuation.div_yield ?? '-'}%\n`;
     ctx += `- DPS: ${valuation.dps ? valuation.dps.toLocaleString() + '원' : '-'}\n\n`;

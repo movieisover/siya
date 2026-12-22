@@ -1,0 +1,12 @@
+[Unit]
+Description=Siya DART disclosure watcher (every 2 min, 07:00-19:00 KST)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/deploy/server/run_disclosures.sh
+Restart=on-failure
+RestartSec=60

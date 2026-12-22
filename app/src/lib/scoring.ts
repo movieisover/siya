@@ -86,7 +86,7 @@ export function calculateThemeTiming(
   };
 }
 
-// ── 종합 점수 계산 (스크리너/테마 공용) ──
+// ── 종합 점수 계산 (모든 화면 공용 — 입력은 lib/stockMetrics.ts 한 곳에서만 만든다) ──
 
 interface ScoreInput {
   roe: number | null;
@@ -110,10 +110,11 @@ export function calcQualityScore(roe: number | null, roa: number | null, opMargi
 
 /** 밸류에이션 점수 (20점 만점) */
 export function calcValuationScore(pbr: number | null, per: number | null, sectorAvgPer: number | null): number {
-  const pbrScore = Math.max(10 - (pbr ?? 2) * 5, 0);
-  const avgPer = sectorAvgPer ?? 15;
-  const perScore = avgPer > 0 ? Math.max(10 - ((per ?? avgPer) / avgPer) * 5, 0) : 0;
-  return Math.min(pbrScore, 10) + Math.min(perScore, 10);
+  // 적자(PER 0 이하)·자본잠식(PBR 0 이하)·값 없음은 '싸다'고 볼 수 없으므로 0점
+  const avgPer = sectorAvgPer && sectorAvgPer > 0 ? sectorAvgPer : 15;
+  const pbrScore = pbr !== null && pbr > 0 ? Math.max(10 - pbr * 5, 0) : 0;
+  const perScore = per !== null && per > 0 ? Math.max(10 - (per / avgPer) * 5, 0) : 0;
+  return pbrScore + perScore;
 }
 
 /** 개선 점수 (30점 만점) */
@@ -122,9 +123,11 @@ export function calcImprovementScore(
   opMargin: number | null, prevOpMargin: number | null,
   pbr: number | null, prevPbr: number | null
 ): number {
-  const roeChange = (roe ?? 0) - (prevRoe ?? 0);
-  const opChange = (opMargin ?? 0) - (prevOpMargin ?? 0);
-  const pbrDecline = (prevPbr ?? 0) - (pbr ?? 0); // 감소가 양수
+  // 1년 전 값이 없으면 개선 여부를 알 수 없으므로 0점 (0으로 간주하면 현재 값이 통째로 '개선'이 된다)
+  const diff = (a: number | null, b: number | null) => (a === null || b === null ? 0 : a - b);
+  const roeChange = diff(roe, prevRoe);
+  const opChange = diff(opMargin, prevOpMargin);
+  const pbrDecline = pbr !== null && pbr > 0 ? diff(prevPbr, pbr) : 0; // 감소가 양수
 
   const roeScore = Math.min(Math.max(roeChange * 2, 0), 12);
   const opScore = Math.min(Math.max(opChange * 2, 0), 12);

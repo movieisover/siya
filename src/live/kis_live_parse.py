@@ -286,6 +286,64 @@ def theme_strength(theme_members, quotes, top=5):
     return strong, weak
 
 
+# ── 업종·테마 대표 종목 (2026-12-22) ──
+# KIS 종목 마스터(kospi_code.mst / kosdaq_code.mst): 줄 끝 고정폭 구간의 앞부분이
+#   [0:2] 증권그룹 [2:3] 시총규모 [3:7] 지수업종 대분류 [7:11] 중분류 [11:15] 소분류
+# 고정폭 구간 길이는 공식 예제(stocks_info/kis_*_code_mst.py)의 228·222 에서 줄바꿈 1을 뺀 값.
+MASTER_TAIL = {"K": 227, "Q": 221}
+
+
+def sector_members_from_master(lines, market):
+    """종목 마스터 줄 목록 → {업종지수코드: [종목코드...]}. market: 'K'(코스피) | 'Q'(코스닥)"""
+    tail = MASTER_TAIL[market]
+    out = {}
+    for ln in lines:
+        ln = ln.rstrip("\r\n")
+        if len(ln) <= tail + 9:
+            continue
+        code, spec = ln[:9].strip(), ln[-tail:]
+        if len(code) != 6 or spec[:2] != "ST":          # 주식만 (ETF·ETN·리츠 등 제외)
+            continue
+        for a in (3, 7, 11):
+            s = spec[a:a + 4].strip()
+            if not s.isdigit() or int(s) == 0:
+                continue
+            n = int(s)
+            if market == "Q" and n < 1000:              # 코스닥이 앞자리 없이 오는 경우
+                n += 1000
+            key = f"{n:04d}"
+            if is_sector_code(key) and code not in out.setdefault(key, []):
+                out[key].append(code)
+    return out
+
+
+def leaders(groups, members, quotes, names, kind="up", min_value=1e8):
+    """강세(약세) 테마·업종마다 가장 많이 오른(내린) 종목 1개씩.
+
+    groups: [{"name", "code"?}, ...] 강한 순. members: {그룹 키: [종목코드]} — 키는 code 가 있으면 code, 없으면 name.
+    같은 종목이 여러 그룹에 있으면 먼저 나온 그룹이 갖고 다음 그룹은 차순위 종목을 쓴다.
+    우선주·스팩, 거래대금 1억 원 미만은 뺀다.
+    """
+    used, out = set(), []
+    for g in groups:
+        cands = []
+        for c in members.get(g.get("code") or g["name"], []):
+            q = quotes.get(c)
+            nm = names.get(c)
+            if c in used or not q or not nm or not c.endswith("0") or "스팩" in nm:
+                continue
+            r = q.get("change_rate")
+            if r is None or (q.get("trade_value") or 0) < min_value or (r <= 0 if kind == "up" else r >= 0):
+                continue
+            cands.append((r, c))
+        if not cands:
+            continue
+        r, c = max(cands) if kind == "up" else min(cands)
+        used.add(c)
+        out.append({"group": g["name"], "code": c, "name": names[c], "change_rate": r})
+    return out
+
+
 def pick_front_futures(lines):
     """지수선물 마스터(fo_idx_code_mts.mst, '|' 구분) 줄 목록 → 코스피200 선물 최근월물 단축코드.
 

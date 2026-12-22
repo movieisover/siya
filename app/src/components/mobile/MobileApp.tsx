@@ -12,18 +12,9 @@ import DisclosureTab from '../stock-detail/DisclosureTab';
 import HelpPage from '../common/HelpPage';
 import { useAuth } from '../auth/AuthProvider';
 import { useLiveAccess } from '../../hooks/useLiveAccess';
-import type { AppMode } from '../../App';
 import '../../mobile.css';
 
 export type MobileTab = 'theme' | 'screener' | 'watchlist' | 'disclosure' | 'live';
-
-const TAB_MODE_MAP: Record<MobileTab, AppMode> = {
-  theme:      'theme',
-  screener:   'screener',
-  watchlist:  'watchlist',
-  disclosure: 'theme',
-  live:       'watchlist',   // 종목 상세는 PC 실시간 탭과 동일하게 관심종목 모드로 연다
-};
 
 export default function MobileApp() {
   const { signOut } = useAuth();
@@ -92,8 +83,6 @@ export default function MobileApp() {
     setSelectedStockName(undefined);
   }
 
-  const currentMode: AppMode = TAB_MODE_MAP[activeTab];
-
   // ── 설치 유도 화면 ──
   if (showInstall) {
     return (
@@ -126,8 +115,6 @@ export default function MobileApp() {
           <MobileStockDetail
             stockCode={selectedStockCode}
             stockName={selectedStockName}
-            mode={currentMode}
-            selectedThemeId={selectedThemeId}
             onBack={handleBack}
           />
         ) : (

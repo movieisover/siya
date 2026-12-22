@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react';
 import CandleChart from '../stock-detail/CandleChart';
 import SupplyChart from '../stock-detail/SupplyChart';
+import MinuteChart from '../live/MinuteChart';
+import { useMinuteBars } from '../../hooks/useMinuteBars';
+import { useIntradayQuotes } from '../../hooks/useIntradayQuotes';
+import { useLiveAccess } from '../../hooks/useLiveAccess';
+import '../live/live.css';
 
 interface MobileChartLayerProps {
   stockCode: string;
@@ -9,7 +14,11 @@ interface MobileChartLayerProps {
 }
 
 export default function MobileChartLayer({ stockCode, stockName, onClose }: MobileChartLayerProps) {
-  const [chartMode, setChartMode] = useState<'candle' | 'supply'>('candle');
+  const [chartMode, setChartMode] = useState<'candle' | 'supply' | 'minute'>('candle');
+  // 1분봉은 허용 회원이 실시간 종목으로 등록한 종목만 있다 → 있을 때만 버튼을 보인다
+  const liveAllowed = useLiveAccess();
+  const { bars } = useMinuteBars(liveAllowed ? stockCode : null);
+  const { quotes } = useIntradayQuotes([stockCode]);
   const [isLandscape, setIsLandscape] = useState(
     () => window.matchMedia('(orientation: landscape)').matches
   );
@@ -55,6 +64,14 @@ export default function MobileChartLayer({ stockCode, stockName, onClose }: Mobi
           >
             수급
           </button>
+          {bars.length > 0 && (
+            <button
+              className={`mobile-chart-toggle-btn ${chartMode === 'minute' ? 'active' : ''}`}
+              onClick={() => setChartMode('minute')}
+            >
+              1분봉
+            </button>
+          )}
         </div>
         <button className="mobile-chart-layer-close" onClick={handleClose} aria-label="닫기">
           ✕
@@ -68,7 +85,9 @@ export default function MobileChartLayer({ stockCode, stockName, onClose }: Mobi
       )}
 
       <div className="mobile-chart-layer-body">
-        {chartMode === 'candle' ? (
+        {chartMode === 'minute' ? (
+          <MinuteChart stockCode={stockCode} quote={quotes[stockCode]} height={chartHeight} />
+        ) : chartMode === 'candle' ? (
           <CandleChart stockCode={stockCode} stockName={stockName} height={chartHeight} />
         ) : (
           <SupplyChart stockCode={stockCode} stockName={stockName} height={chartHeight} />

@@ -299,3 +299,16 @@ CREATE TABLE live_members (
     added_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );  -- RLS 켜고 정책 없음(클라이언트 직접 조회 불가). 판정은 public.is_live_member() (security definer, auth.uid() ↔ auth.users.email)
 -- 회원 추가: insert into live_members(email, note) values ('x@y.com', '사내');  삭제: delete from live_members where email = '...';
+
+-- 실시간 등록 종목 1분봉 (2026-12-22) — 당일치만. 중계가 15초마다 upsert, 다음 날 시작할 때 지난 날짜 삭제
+CREATE TABLE live_minutes (
+    stock_code TEXT NOT NULL,
+    minute     TIMESTAMPTZ NOT NULL,
+    open NUMERIC, high NUMERIC, low NUMERIC, close NUMERIC,
+    volume BIGINT,
+    PRIMARY KEY (stock_code, minute)
+);  -- RLS: authenticated SELECT using (is_live_member())
+CREATE INDEX idx_disclosures_collected ON disclosures (rcept_date DESC, collected_at DESC);
+
+-- 종합점수 원자료: stock_metrics_mv (materialized view) · get_stock_metrics(codes) · refresh_stock_metrics()
+--   → docs/sql/2026-12-22_stock_metrics.sql
