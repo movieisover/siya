@@ -164,6 +164,12 @@ export default function Header({ mode, onModeChange, onStockSelect, watchlistCou
         >
           공시
         </button>
+        <button
+          className={`mode-tab ${mode === 'news' ? 'active' : ''}`}
+          onClick={() => onModeChange('news')}
+        >
+          뉴스
+        </button>
         {liveAllowed && (
           <button
             className={`mode-tab ${mode === 'live' ? 'active' : ''}`}

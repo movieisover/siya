@@ -7,6 +7,9 @@ import { useWatchlistStocks } from '../../hooks/useWatchlistStocks';
 import { applyIntraday } from '../../hooks/useIntradayQuotes';
 import { useLatestDisclosures, disclosureWhen, type Disclosure } from '../../hooks/useDisclosures';
 import type { StockListItem } from '../../types/stock';
+import { useNews } from '../../hooks/useNews';
+import { NEWS_TOPICS } from '../../lib/news';
+import { NewsLink } from '../common/NewsList';
 import DisclosureLayer from '../common/DisclosureLayer';
 import CandleChart from '../stock-detail/CandleChart';
 import MinuteChart from './MinuteChart';
@@ -139,13 +142,23 @@ function LeaderList({ title, items, kind, ready, onSelect }: { title: string; it
   );
 }
 
-/** 최신 주요 공시 카드. 뉴스를 붙이면 제목 줄에 '공시 / 뉴스' 전환 버튼을 넣는다 (docs/roadmap.md) */
+/** 최신 주요 공시 ↔ 증시 뉴스 카드. 뉴스는 저장할 수 없어 '뉴스'를 볼 때만 1분마다 조회한다 */
 function DisclosureCard({ onOpen }: { onOpen: (d: Disclosure) => void }) {
   const items = useLatestDisclosures(4);
+  const [tab, setTab] = useState<'dsc' | 'news'>('dsc');
+  const news = useNews(tab === 'news' ? NEWS_TOPICS[0].query : null, 'date', 4, 60_000);
   return (
     <div className="live-card live-dsc-card">
-      <div className="live-card-label">최신 주요 공시</div>
-      {items.length === 0 ? <div className="live-empty-sm">최근 주요 공시가 없습니다</div> : items.map((d) => (
+      <div className="live-card-label live-dsc-tabs">
+        <button className={tab === 'dsc' ? 'active' : ''} onClick={() => setTab('dsc')}>최신 주요 공시</button>
+        <button className={tab === 'news' ? 'active' : ''} onClick={() => setTab('news')}>증시 뉴스</button>
+        {tab === 'news' && <span>네이버 뉴스 검색</span>}
+      </div>
+      {tab === 'news' ? (
+        news.error || news.items.length === 0
+          ? <div className="live-empty-sm">{news.error ?? '불러오는 중…'}</div>
+          : news.items.map((it, i) => <NewsLink key={`${it.link}-${i}`} item={it} className="live-dsc-item live-news-item" />)
+      ) : items.length === 0 ? <div className="live-empty-sm">최근 주요 공시가 없습니다</div> : items.map((d) => (
         <button key={d.rcept_no} className="live-dsc-item" onClick={() => onOpen(d)} title={`${d.corp_name} — ${d.report_name}`}>
           <span className="live-dsc-name">{d.corp_name}</span>
           <span className="live-dsc-title">{d.report_name}</span>

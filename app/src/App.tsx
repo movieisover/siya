@@ -11,13 +11,14 @@ import HelpPage from './components/common/HelpPage';
 import SplashModal from './components/common/SplashModal';
 import LiveDashboard from './components/live/LiveDashboard';
 import DisclosureTab from './components/stock-detail/DisclosureTab';
+import NewsPage from './components/common/NewsPage';
 import { useWatchlist } from './hooks/useWatchlist';
 import { useUserThemes } from './hooks/useUserThemes';
 import { useLiveAccess } from './hooks/useLiveAccess';
 import type { ScreenerFilters } from './types/stock';
 import './App.css';
 
-export type AppMode = 'theme' | 'screener' | 'watchlist' | 'live' | 'disclosure';
+export type AppMode = 'theme' | 'screener' | 'watchlist' | 'live' | 'disclosure' | 'news';
 
 function AppContent() {
   const { user, loading } = useAuth();
@@ -103,11 +104,11 @@ function AppContent() {
         onHelpOpen={() => setShowHelp(true)}
         liveAllowed={liveAllowed}
       />
-      {mode === 'disclosure' || (mode === 'live' && liveAllowed) ? (
+      {mode === 'disclosure' || mode === 'news' || (mode === 'live' && liveAllowed) ? (
         <div className="app-body">
           {mode === 'live'
             ? <LiveDashboard onStockSelect={setSelectedStockCode} selectedCode={selectedStockCode} />
-            : <main className="panel center-panel"><DisclosureTab wide onStockSelect={setSelectedStockCode} /></main>}
+            : <main className="panel center-panel">{mode === 'news' ? <NewsPage /> : <DisclosureTab wide onStockSelect={setSelectedStockCode} />}</main>}
           {selectedStockCode && (
             <div className="live-detail-wrap">
               <button className="live-detail-close" onClick={() => setSelectedStockCode(null)}>닫기 ✕</button>

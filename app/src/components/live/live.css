@@ -156,6 +156,7 @@
 .live-note { font-size: 11px; color: var(--color-text-secondary); line-height: 1.5; }
 
 .live-detail-wrap { position: relative; display: flex; }
+.live-detail-wrap .detail-tabs { padding-right: 84px; }   /* 닫기 단추 자리 */
 .live-detail-close {
   position: absolute; top: 8px; right: 12px; z-index: 5;
   background: var(--color-surface-hover); color: var(--color-text-secondary);
@@ -192,6 +193,12 @@
 .live-dsc-title { color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .live-dsc-when { font-size: 11px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 
+.live-dsc-tabs { display: flex; gap: 12px; align-items: baseline; }
+.live-dsc-tabs button { padding: 0; border: none; background: none; color: var(--color-text-secondary); font: inherit; cursor: pointer; }
+.live-dsc-tabs button.active { color: var(--color-text); font-weight: 600; }
+.live-dsc-tabs span { margin-left: auto; font-size: 10px; }
+.live-news-item { grid-template-columns: minmax(0, 1fr) auto auto; text-decoration: none; }
+
 /* 대표 종목 */
 .live-leader { width: 100%; border: none; background: transparent; color: var(--color-text); text-align: left; cursor: pointer; font-family: inherit; border-radius: 4px; align-items: center; }
 .live-leader-group { display: block; font-size: 10px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; }
@@ -220,7 +227,9 @@
 .mobile-app .live-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px 12px 0; flex-shrink: 0; }
 .mobile-app .live-card { padding: 10px 12px; }
 .mobile-app .live-dsc-card { grid-column: 1 / -1; order: 9; }
+.mobile-app .live-news-item .news-host { display: none; }
 .mobile-app .live-dsc-item { padding: 6px 4px; grid-template-columns: minmax(64px, 96px) minmax(0, 1fr) auto; }
+.mobile-app .live-news-item { grid-template-columns: minmax(0, 1fr) auto; }
 .mobile-app .live-card:nth-child(5) { grid-column: 1 / -1; }   /* 다섯 번째(원/달러)는 한 줄 전체 */
 .mobile-app .live-card-value { font-size: 19px; }
 .mobile-app .live-card-foot { white-space: normal; }

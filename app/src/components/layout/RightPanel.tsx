@@ -5,6 +5,7 @@ import type { Financials, StockScore } from '../../types/stock';
 import type { StockDetailData, CompetitorItem, CompetitorsData, DividendItem } from '../../hooks/useStockDetail';
 import Tooltip from '../common/Tooltip';
 import { EpsBasisBadge } from '../common/EpsBasisBadge';
+import NewsList from '../common/NewsList';
 import DisclosureTab from '../stock-detail/DisclosureTab';
 import { useInvestorData } from '../../hooks/useInvestorData';
 import { createPortal } from 'react-dom';
@@ -28,7 +29,7 @@ export default function RightPanel({ stockCode, isWatched, watchMemo, onWatchTog
   const { data: fxData } = useFxSensitivity(stockCode);
   const { quotes: liveQuotes } = useIntradayQuotes(stockCode ? [stockCode] : []);
   const liveQ = stockCode ? liveQuotes[stockCode] : undefined;
-  const [activeTab, setActiveTab] = useState<'detail' | 'ai' | 'disclosure'>('detail');
+  const [activeTab, setActiveTab] = useState<'detail' | 'ai' | 'disclosure' | 'news'>('detail');
   const [memoInput, setMemoInput] = useState('');
   const [memoEditing, setMemoEditing] = useState(false);
 
@@ -84,6 +85,12 @@ export default function RightPanel({ stockCode, isWatched, watchMemo, onWatchTog
           onClick={() => setActiveTab('disclosure')}
         >
           공시사항
+        </button>
+        <button
+          className={`detail-tab ${activeTab === 'news' ? 'active' : ''}`}
+          onClick={() => setActiveTab('news')}
+        >
+          뉴스
         </button>
       </div>
 
@@ -375,6 +382,8 @@ MACD: 상승 = 상승 추세 / 하락 = 하락 추세
         </div>
       ) : activeTab === 'ai' ? (
         <AiTab stockDetail={data} stockName={stock.stock_name} />
+      ) : activeTab === 'news' ? (
+        <NewsList key={stock.stock_code} query={stock.stock_name} />
       ) : (
         <DisclosureTab />
       )}

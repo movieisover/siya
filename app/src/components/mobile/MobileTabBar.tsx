@@ -11,7 +11,7 @@ const TABS: { id: MobileTab; label: string; icon: string }[] = [
   { id: 'theme',    label: '테마',    icon: '📊' },
   { id: 'screener', label: '스크리너', icon: '🔍' },
   { id: 'watchlist',label: '관심종목', icon: '⭐' },
-  { id: 'disclosure',label: '공시',   icon: '📋' },
+  { id: 'disclosure',label: '공시·뉴스',   icon: '📋' },
   { id: 'live',     label: '실시간',  icon: '📡' },
 ];
 

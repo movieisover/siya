@@ -9,6 +9,7 @@ import MobileInstallGuide, { type BeforeInstallPromptEvent } from './MobileInsta
 import MobileSearch from './MobileSearch';
 import LiveDashboard from '../live/LiveDashboard';
 import DisclosureTab from '../stock-detail/DisclosureTab';
+import NewsPage from '../common/NewsPage';
 import HelpPage from '../common/HelpPage';
 import { useAuth } from '../auth/AuthProvider';
 import { useLiveAccess } from '../../hooks/useLiveAccess';
@@ -23,6 +24,7 @@ export default function MobileApp() {
   const [selectedStockCode, setSelectedStockCode] = useState<string | null>(null);
   const [selectedStockName, setSelectedStockName] = useState<string | undefined>(undefined);
   const [selectedThemeId, setSelectedThemeId] = useState<number | null>(null);
+  const [infoTab, setInfoTab] = useState<'disclosure' | 'news'>('disclosure');
   const [showHelp, setShowHelp] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
 
@@ -144,8 +146,13 @@ export default function MobileApp() {
             )}
             {activeTab === 'disclosure' && (
               <div className="mobile-disclosure-wrap">
-                <div className="mobile-list-header">공시사항</div>
-                <DisclosureTab />
+                <div className="mobile-list-header">
+                  <div className="dsc-seg">
+                    <button className={infoTab === 'disclosure' ? 'active' : ''} onClick={() => setInfoTab('disclosure')}>공시</button>
+                    <button className={infoTab === 'news' ? 'active' : ''} onClick={() => setInfoTab('news')}>뉴스</button>
+                  </div>
+                </div>
+                {infoTab === 'news' ? <NewsPage /> : <DisclosureTab />}
               </div>
             )}
           </>
