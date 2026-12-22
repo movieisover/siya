@@ -68,6 +68,7 @@
   padding: 12px 16px 16px;
   min-height: 0;
 }
+.live-sides { display: contents; }     /* 넓을 때는 좌우 두 칸으로 흩어진다 */
 .live-side-l { order: -1; }
 .live-side { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; min-height: 0; }
 .live-panel {
@@ -166,9 +167,11 @@
 @container live (max-width: 1560px) {
   .live-cards { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .live-dsc-card { grid-column: 1 / -1; }
-  .live-main { grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: max-content max-content 1fr; overflow-y: auto; align-content: start; }
-  .live-quotes { grid-column: 1; grid-row: 1 / span 3; min-height: 480px; }
-  .live-side { grid-column: 2; order: 0; overflow: visible; min-height: auto; }
+  .live-main { grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: minmax(0, 1fr); }
+  /* 차트는 늘 위에 고정되고 종목표와 오른쪽 카드가 각자 스크롤된다 */
+  .live-sides { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; min-height: 0; }
+  .live-side { order: 0; overflow: visible; min-height: auto; flex-shrink: 0; }
+  .live-root.has-chart .live-dsc-item:nth-of-type(n+3) { display: none; }   /* 차트 자리를 위해 공시는 2건만 */
   .live-table th, .live-row td { padding-left: 5px; padding-right: 5px; }
 }
 @container live (max-width: 1240px) {
@@ -176,8 +179,9 @@
 }
 @container live (max-width: 1000px) {
   .live-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .live-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
-  .live-quotes, .live-side { grid-column: 1; grid-row: auto; }
+  .live-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; overflow-y: auto; }
+  .live-quotes { min-height: 480px; }
+  .live-sides { overflow: visible; }
 }
 
 /* 최신 공시 칸 */
@@ -205,6 +209,7 @@
 /* 종목 차트 */
 .live-chart { flex-shrink: 0; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--color-border); }
 .live-chart-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; font-size: 13px; }
+.live-chart-big-title { font-size: 14px; font-weight: 600; color: var(--color-text); margin-bottom: 12px; }
 .minute-chart { position: relative; }
 .minute-chart-box { position: absolute; inset: 0; }
 .minute-chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--color-text-secondary); text-align: center; padding: 0 16px; z-index: 3; }

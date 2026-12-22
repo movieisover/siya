@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries, type IChartApi, type ISeriesApi, ColorType } from 'lightweight-charts';
 import { useChartData, type ChartPeriod, type RealtimePriceData } from '../../hooks/useChartData';
 import Tooltip from '../common/Tooltip';
@@ -292,7 +293,7 @@ export default function CandleChart({ stockCode, stockName, height = 300, realti
         onToggleMA={toggleMA}
       />
 
-      {modalOpen && (
+      {modalOpen && createPortal(
         <div className="chart-modal-overlay" onClick={() => setModalOpen(false)}>
           <div className="chart-modal-content" onClick={e => e.stopPropagation()}>
             <button className="chart-modal-close" onClick={() => setModalOpen(false)}>✕</button>
@@ -307,7 +308,8 @@ export default function CandleChart({ stockCode, stockName, height = 300, realti
               onToggleMA={toggleMA}
             />
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

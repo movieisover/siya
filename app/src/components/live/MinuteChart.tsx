@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { createChart, CandlestickSeries, HistogramSeries, ColorType, type IChartApi, type ISeriesApi, type IPriceLine, type UTCTimestamp } from 'lightweight-charts';
-import { useMinuteBars } from '../../hooks/useMinuteBars';
+import type { MinuteBar } from '../../hooks/useMinuteBars';
 import { kstDate } from '../../lib/kst';
 
 /** 차트에 덧입힐 최신 체결가 (실시간 탭 = 1초, 그 외 = 10초 간격) */
 export interface LastQuote { price: number | null; change?: number | null; exec_time?: string | null; updated_at: string }
 
-interface Props { stockCode: string; quote?: LastQuote; height?: number }
+interface Props { stockCode: string; bars: MinuteBar[]; loaded?: boolean; quote?: LastQuote; height?: number }
 
 // lightweight-charts 는 UTC 로 표시하므로 9시간을 더해 한국시간으로 보이게 한다
 const KST = 9 * 3600;
@@ -23,8 +23,7 @@ function quoteMinute(q: LastQuote): UTCTimestamp | null {
   return (day + sec) as UTCTimestamp;
 }
 
-export default function MinuteChart({ stockCode, quote, height = 280 }: Props) {
-  const { bars, loaded } = useMinuteBars(stockCode);
+export default function MinuteChart({ stockCode, bars, loaded = true, quote, height = 280 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const candle = useRef<ISeriesApi<'Candlestick'> | null>(null);

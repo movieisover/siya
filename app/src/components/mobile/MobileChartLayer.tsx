@@ -86,7 +86,7 @@ export default function MobileChartLayer({ stockCode, stockName, onClose }: Mobi
 
       <div className="mobile-chart-layer-body">
         {chartMode === 'minute' ? (
-          <MinuteChart stockCode={stockCode} quote={quotes[stockCode]} height={chartHeight} />
+          <MinuteChart stockCode={stockCode} bars={bars} quote={quotes[stockCode]} height={chartHeight} />
         ) : chartMode === 'candle' ? (
           <CandleChart stockCode={stockCode} stockName={stockName} height={chartHeight} />
         ) : (

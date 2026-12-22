@@ -7,6 +7,7 @@ import { useWatchlistStocks } from '../../hooks/useWatchlistStocks';
 import { applyIntraday } from '../../hooks/useIntradayQuotes';
 import { useLatestDisclosures, disclosureWhen, type Disclosure } from '../../hooks/useDisclosures';
 import type { StockListItem } from '../../types/stock';
+import { useMinuteBars } from '../../hooks/useMinuteBars';
 import DisclosureLayer from '../common/DisclosureLayer';
 import CandleChart from '../stock-detail/CandleChart';
 import MinuteChart from './MinuteChart';
@@ -237,7 +238,7 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
   const { quotes, market, marketUpdated, fx, channelOk } = useLiveData(wl.codes);
   const [editing, setEditing] = useState(false);
   const [disclosure, setDisclosure] = useState<Disclosure | null>(null);
-  const [chartKind, setChartKind] = useState<'minute' | 'day'>('minute');
+  const [chartKind, setChartKind] = useState<'minute' | 'day' | null>(null);      // null = 자동
   const { stocks: baseMetrics } = useWatchlistStocks(wl.codes);
   const metrics = useMemo(() => {
     const live: Record<string, LiveQuote> = {};
@@ -248,7 +249,13 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
     }
     return new Map(applyIntraday(baseMetrics, live).map((s) => [s.stock_code, s]));
   }, [baseMetrics, quotes]);
-  const chartItem = wl.items.find((i) => i.stock_code === selectedCode);
+  // 종목을 누르면 표 위에 차트. 등록하지 않은 종목(대표 종목·검색)은 1분봉이 없어 일봉만 보인다
+  const registered = wl.items.find((i) => i.stock_code === selectedCode);
+  const { stocks: other } = useWatchlistStocks(selectedCode && !registered ? [selectedCode] : []);
+  const chartItem = registered ?? other.find((s) => s.stock_code === selectedCode);
+  const { bars, loaded: barsLoaded } = useMinuteBars(registered ? registered.stock_code : null);
+  const kind = !registered ? 'day' : chartKind ?? (barsLoaded && bars.length === 0 ? 'day' : 'minute');   // 1분봉이 비어 있으면(장 시작 전) 일봉부터
+  const [bigChart, setBigChart] = useState(false);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -284,7 +291,7 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
   };
 
   return (
-    <div className="live-root">
+    <div className={`live-root ${chartItem ? 'has-chart' : ''}`}>
       {/* 상태 줄 */}
       <div className="live-statusbar">
         <span className={`live-dot ${alive ? 'on' : 'off'}`} />
@@ -354,13 +361,14 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
               <div className="live-chart-head">
                 <strong>{chartItem.stock_name}</strong>
                 <div className="dsc-seg">
-                  <button className={chartKind === 'minute' ? 'active' : ''} onClick={() => setChartKind('minute')}>1분봉</button>
-                  <button className={chartKind === 'day' ? 'active' : ''} onClick={() => setChartKind('day')}>일봉</button>
+                  {registered && <button className={kind === 'minute' ? 'active' : ''} onClick={() => setChartKind('minute')}>오늘(1분봉)</button>}
+                  <button className={kind === 'day' ? 'active' : ''} onClick={() => setChartKind('day')}>기간별(일봉)</button>
                 </div>
+                {kind === 'minute' && <button className="chart-expand-btn" onClick={() => setBigChart(true)} title="크게 보기">⛶</button>}
               </div>
-              {chartKind === 'minute'
-                ? <MinuteChart stockCode={chartItem.stock_code} quote={quotes[chartItem.stock_code]} height={260} />
-                : <CandleChart stockCode={chartItem.stock_code} height={230} />}
+              {kind === 'minute'
+                ? <MinuteChart stockCode={chartItem.stock_code} bars={bars} loaded={barsLoaded} quote={quotes[chartItem.stock_code]} height={230} />
+                : <CandleChart stockCode={chartItem.stock_code} height={195} />}
             </div>
           )}
           {wl.items.length === 0 ? (
@@ -388,6 +396,7 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
           )}
         </section>
 
+        <div className="live-sides">
         {/* 왼쪽: 투자자 · 테마 */}
         <aside className="live-side live-side-l">
           <section className="live-panel">
@@ -441,8 +450,19 @@ export default function LiveDashboard({ onStockSelect, selectedCode }: Props) {
             </div>
           </section>
         </aside>
+        </div>
       </div>
 
+      {bigChart && registered && createPortal(
+        <div className="chart-modal-overlay" onClick={() => setBigChart(false)}>
+          <div className="chart-modal-content" onClick={(e) => e.stopPropagation()}>
+            <button className="chart-modal-close" onClick={() => setBigChart(false)}>✕</button>
+            <div className="live-chart-big-title">{registered.stock_name} · 오늘(1분봉)</div>
+            <MinuteChart stockCode={registered.stock_code} bars={bars} loaded={barsLoaded} quote={quotes[registered.stock_code]} height={Math.round(window.innerHeight * 0.65)} />
+          </div>
+        </div>,
+        document.body,
+      )}
       {disclosure && <DisclosureLayer disclosure={disclosure} onClose={() => setDisclosure(null)} />}
       {editing && <WatchEditor wl={wl} onClose={() => setEditing(false)} />}
     </div>
