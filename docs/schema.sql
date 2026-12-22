@@ -312,3 +312,4 @@ CREATE INDEX idx_disclosures_collected ON disclosures (rcept_date DESC, collecte
 
 -- 종합점수 원자료: stock_metrics_mv (materialized view) · get_stock_metrics(codes) · refresh_stock_metrics()
 --   → docs/sql/2026-12-22_stock_metrics.sql
+-- find_price_breaks(since): 등락률과 실제 가격 변화가 8%p 넘게 어긋난 종목 (분할·병합 탐지, service_role 전용)

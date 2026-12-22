@@ -30,6 +30,7 @@ import FinanceDataReader as fdr
 from kis_api import kis_get, get_access_token
 from collect_fx import update_fx
 from collect_stock_status import update_stock_status, describe
+from fix_split_prices import run as fix_split_prices
 from regular_close import build_close_map, apply_regular_close
 
 SUPABASE_URL = os.getenv('SUPABASE_URL')
@@ -785,6 +786,10 @@ if __name__ == '__main__':
     print(f"{'#' * 60}\n")
 
     update_prices()
+    try:      # 액면분할·병합이 생긴 종목의 옛 주가를 수정주가로 다시 채운다 (보통 0~3종목)
+        fix_split_prices(supabase, kis_get, (TODAY - timedelta(days=40)).strftime('%Y-%m-%d'))
+    except Exception as e:
+        print(f"  ⚠️ 분할·병합 주가 보정 실패 (건너뜀): {e}\n")
     update_valuation()
     update_preferred_stocks()
     refresh_stock_metrics()       # 화면이 당일 종가·점수를 빨리 보게 여기서 먼저
