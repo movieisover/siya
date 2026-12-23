@@ -1,31 +1,20 @@
 import { useState } from 'react';
 
-// beforeinstallprompt 이벤트 타입 (브라우저 표준 미포함이라 직접 선언)
-export interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
+import { INSTALL_STEPS, useInstall } from '../../hooks/useInstall';
 
 interface MobileInstallGuideProps {
-  installPrompt: BeforeInstallPromptEvent | null;
-  isIOS: boolean;
   onDismiss: () => void;
-  onInstalled?: () => void;
 }
 
-export default function MobileInstallGuide({ installPrompt, isIOS, onDismiss, onInstalled }: MobileInstallGuideProps) {
+export default function MobileInstallGuide({ onDismiss }: MobileInstallGuideProps) {
+  const { browser, canPrompt, install } = useInstall();
   const [installing, setInstalling] = useState(false);
 
   async function handleInstall() {
-    if (!installPrompt) return;
     setInstalling(true);
-    await installPrompt.prompt();
-    const { outcome } = await installPrompt.userChoice;
-    if (outcome === 'accepted') {
-      onInstalled?.();
-      onDismiss();
-    }
+    const ok = await install();
     setInstalling(false);
+    if (ok) onDismiss();
   }
 
   return (
@@ -42,39 +31,24 @@ export default function MobileInstallGuide({ installPrompt, isIOS, onDismiss, on
         앱처럼 풀스크린으로 사용할 수 있습니다.
       </p>
 
-      {isIOS ? (
-        /* iOS — 직접 설치 안내 */
-        <div className="install-ios-guide">
-          <div className="install-step">
-            <span className="install-step-num">1</span>
-            <span>하단의 <strong>공유 버튼</strong>을 탭하세요</span>
-            <span className="install-step-icon">⎙</span>
-          </div>
-          <div className="install-step">
-            <span className="install-step-num">2</span>
-            <span><strong>홈 화면에 추가</strong>를 선택하세요</span>
-            <span className="install-step-icon">＋</span>
-          </div>
-          <div className="install-step">
-            <span className="install-step-num">3</span>
-            <span>오른쪽 상단 <strong>추가</strong>를 탭하세요</span>
-            <span className="install-step-icon">✓</span>
-          </div>
-        </div>
-      ) : installPrompt ? (
-        /* 안드로이드 — 원클릭 설치 */
-        <button
-          className="install-btn"
-          onClick={handleInstall}
-          disabled={installing}
-        >
+      {canPrompt || installing ? (
+        /* 안드로이드 크롬 — 원클릭 설치 */
+        <button className="install-btn" onClick={handleInstall} disabled={installing}>
           {installing ? '설치 중...' : '📲 홈 화면에 설치'}
         </button>
       ) : (
-        /* 이미 설치됐거나 지원 안 되는 브라우저 */
-        <p className="install-already">
-          이미 설치되어 있거나 브라우저에서 설치를 지원하지 않습니다.
-        </p>
+        /* 아이폰, 또는 브라우저가 설치 신호를 주지 않을 때 — 메뉴로 직접 설치 */
+        <>
+          <div className="install-ios-guide">
+            {INSTALL_STEPS[browser].map((text, i) => (
+              <div className="install-step" key={text}>
+                <span className="install-step-num">{i + 1}</span>
+                <span>{text}</span>
+              </div>
+            ))}
+          </div>
+          <p className="install-already">이미 설치하셨다면 홈 화면의 "시야"를 열면 됩니다.</p>
+        </>
       )}
 
       <button className="install-skip" onClick={onDismiss}>

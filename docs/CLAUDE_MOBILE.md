@@ -182,6 +182,7 @@ resize 이벤트도 감지해 태블릿 가로/세로 전환 대응.
 - **iOS standalone safe-area (2026-06-03, 교훈)**
   - status-bar-style=black-translucent → 콘텐츠가 노치/홈인디케이터 밑으로 들어감. 상·하단 고정 바에 env(safe-area-inset-*) 필수.
   - box-sizing 함정: height 고정 바에 padding(safe-area) 추가하면 border-box라 콘텐츠가 찌그러짐 → min-height: calc(기본 + env(...)) 패턴 사용. 적용처: .mobile-header, .mobile-search-bar, .mobile-detail-screen>.mobile-back-bar(상단), .mobile-tabbar(하단).
+- **PWA 설치 버튼은 항상 표시** (2026-12-23 변경): 앱을 지운 직후 등 설치 신호(beforeinstallprompt)가 안 오는 때가 있어, 앱이 아니면 늘 보이고 신호가 없으면 브라우저별 수동 안내를 띄운다(`hooks/useInstall.ts`, PC 는 `InstallButton`). 아이폰 아이콘은 PNG 필수(`apple-touch-icon.png`). 아래는 그 전 방식의 기록.
 - **PWA 설치 버튼은 브라우저별 차이** (2026-06-03)
   - 크롬(안드로이드): beforeinstallprompt 발생 → "앱설치" 노출. iOS 사파리: isIOS로 수동 안내(공유→홈 화면에 추가). **삼성 인터넷: beforeinstallprompt 미발생 → 미노출(정상)**. 미지원 브라우저엠 버튼 숨김이 정석.
   - beforeinstallprompt는 로그인 전 발생 가능 → main.tsx에서 전역 캐처(9번 참고).

@@ -3,6 +3,7 @@ import type { AppMode } from '../../App';
 import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../../lib/supabase';
 import Clock from '../common/Clock';
+import InstallButton from '../common/InstallButton';
 
 interface HeaderProps {
   mode: AppMode;
@@ -205,6 +206,7 @@ export default function Header({ mode, onModeChange, onStockSelect, watchlistCou
       </div>
 
       <div className="header-user">
+        <InstallButton />
         <button className="help-btn" onClick={onHelpOpen}>❓</button>
         <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>
           {user?.email}

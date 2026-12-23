@@ -20,6 +20,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 window.addEventListener('appinstalled', () => {
   window.__siyaInstallPrompt = null;
+  window.dispatchEvent(new Event('siya-install-available'));
 });
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(

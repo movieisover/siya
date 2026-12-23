@@ -1,10 +1,11 @@
-const CACHE_NAME = 'siya-v4';
+const CACHE_NAME = 'siya-v5';
 
 // 앱 셸 — 오프라인에서도 로딩 화면이 뜨도록 최소한만 캐시
 const SHELL_URLS = [
   '/',
   '/manifest.json',
   '/icon-512.svg',
+  '/icon-192.png',
 ];
 
 self.addEventListener('install', (event) => {
