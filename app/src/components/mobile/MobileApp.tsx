@@ -11,15 +11,17 @@ import LiveDashboard from '../live/LiveDashboard';
 import DisclosureTab from '../stock-detail/DisclosureTab';
 import HelpPage from '../common/HelpPage';
 import { useAuth } from '../auth/AuthProvider';
-import { useLiveAccess } from '../../hooks/useLiveAccess';
+import { useLiveAccessState } from '../../hooks/useLiveAccess';
 import '../../mobile.css';
 
 export type MobileTab = 'theme' | 'screener' | 'watchlist' | 'disclosure' | 'live';
 
 export default function MobileApp() {
   const { signOut } = useAuth();
-  const liveAllowed = useLiveAccess();
-  const [activeTab, setActiveTab] = useState<MobileTab>('theme');
+  const { allowed: liveAllowed, checked: liveChecked } = useLiveAccessState();
+  // 첫 화면: 실시간 허용 회원은 실시간, 그 외는 테마 (null = 아직 안 고름)
+  const [pickedTab, setActiveTab] = useState<MobileTab | null>(null);
+  const activeTab: MobileTab = pickedTab ?? (liveAllowed ? 'live' : 'theme');
   const [selectedStockCode, setSelectedStockCode] = useState<string | null>(null);
   const [selectedStockName, setSelectedStockName] = useState<string | undefined>(undefined);
   const [selectedThemeId, setSelectedThemeId] = useState<number | null>(null);
@@ -95,6 +97,10 @@ export default function MobileApp() {
         />
       </div>
     );
+  }
+
+  if (!liveChecked && !pickedTab) {
+    return <div className="mobile-app"><div className="empty-state" style={{ height: '100vh' }}><div className="empty-state-icon">⏳</div><div>시야 로딩 중...</div></div></div>;
   }
 
   // ── 주 화면 ──

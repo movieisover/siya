@@ -13,7 +13,7 @@ import LiveDashboard from './components/live/LiveDashboard';
 import DisclosureTab from './components/stock-detail/DisclosureTab';
 import { useWatchlist } from './hooks/useWatchlist';
 import { useUserThemes } from './hooks/useUserThemes';
-import { useLiveAccess } from './hooks/useLiveAccess';
+import { useLiveAccessState } from './hooks/useLiveAccess';
 import type { ScreenerFilters } from './types/stock';
 import './App.css';
 
@@ -21,7 +21,7 @@ export type AppMode = 'theme' | 'screener' | 'watchlist' | 'live' | 'disclosure'
 
 function AppContent() {
   const { user, loading } = useAuth();
-  const [mode, setMode] = useState<AppMode>('theme');
+  const [picked, setMode] = useState<AppMode | null>(null);      // 사용자가 고른 탭 (null = 아직 안 고름)
   const [selectedThemeId, setSelectedThemeId] = useState<number | null>(null);
   const [selectedStockCode, setSelectedStockCode] = useState<string | null>(null);
   const [screenerFilters, setScreenerFilters] = useState<ScreenerFilters | null>(null);
@@ -47,12 +47,14 @@ function AppContent() {
   }, []);
   const watchlist = useWatchlist();
   const userThemes = useUserThemes(user?.id ?? null);
-  const liveAllowed = useLiveAccess();
+  const { allowed: liveAllowed, checked: liveChecked } = useLiveAccessState();
 
-  // 허용 회원이 아니면 실시간 탭으로 들어가지 않게
-  useEffect(() => {
-    if (mode === 'live' && !liveAllowed) setMode('theme');
-  }, [mode, liveAllowed]);
+  // 첫 화면: 실시간 허용 회원은 실시간, 그 외는 테마 분석 (2026-12-23). 허용 회원이 아니면 실시간 탭으로 들어가지 않는다
+  const mode: AppMode = picked && !(picked === 'live' && !liveAllowed) ? picked : liveAllowed ? 'live' : 'theme';
+
+  // 다른 계정으로 다시 로그인하면 첫 화면부터
+  const userId = user?.id ?? null;
+  useEffect(() => { setMode(null); setSelectedStockCode(null); }, [userId]);
 
   // 최초 접속 시 기본 테마 복사
   useEffect(() => {
@@ -70,8 +72,8 @@ function AppContent() {
     }
   }
 
-  // 로딩 중
-  if (loading) {
+  // 로딩 중 (첫 화면을 정하기 전 포함 — 테마 화면이 잠깐 비쳤다 바뀌지 않게)
+  if (loading || (user && !liveChecked && !picked && !isMobile)) {
     return (
       <div className="app">
         <div className="empty-state" style={{ height: '100vh' }}>
