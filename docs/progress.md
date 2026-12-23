@@ -10,6 +10,14 @@
 
 ## 의사결정 기록
 
+### 2026-12-23 stocksiya.com 을 Vercel → Cloudflare Pages 로 전환 완료 (17:03)
+- 네임서버: Namecheap(소유·갱신은 그대로) → `oswald.ns.cloudflare.com`, `ulla.ns.cloudflare.com` (16:46 변경, 약 10분 만에 활성화). DNSSEC 꺼짐 확인.
+- `www.stocksiya.com` = Pages 프로젝트 `stocksiya`(CNAME stocksiya.pages.dev, 프록시). 루트는 Redirect Rule `root to www`(301, 쿼리 유지)로 www 로 넘긴다 — 루트 A 레코드(216.198.79.1)는 규칙을 작동시키기 위한 자리라 프록시 상태로 둔다.
+- 확인: 외부 브라우저에서 루트·http → https www, `?쿼리`·`#reset=` 유지, 인증서 정상. 배포는 main push 때 Cloudflare 가 자동(GitHub 체크 이름 `Cloudflare Pages`).
+- **되돌리기**: Cloudflare DNS 에서 www CNAME 을 `80366bc90e0ab46e.vercel-dns-017.com`, 루트 A 216.198.79.1 을 둘 다 DNS only 로, `root to www` 규칙 끄기. Vercel 프로젝트는 며칠 켜 둔 뒤 정리.
+- 유료화 전 확인: 무료 요금제로 상업 운영해도 되는지 Cloudflare 문의 또는 Pro(월 25달러). 카드정보는 결제사 화면에서만 입력. 새 약관 2027-01-15.
+
+
 ### 2026-12-23 장 마감 작업 — 종가 15:40 바로 저장, 코스닥 업종, 시야 AI 표시
 - **종가 바로 저장**: 중계 종료(15:40) 때 `save_day_closes()`가 `price_daily`에 오늘 행을 저장(source `live_close`). 웹소켓 종목은 마지막 체결이 15:30 직후라 마감 확정 전 값일 수 있어(12/23 39종목 중 16종목) REST로 한 번 더 받는다. **오늘 체결을 받은 날만** 저장 — 휴장일에도 REST는 전 거래일 값을 주기 때문. 실패하면 16:00 수집이 예전처럼 채운다.
 - **일일 수집**: ①시세는 종가가 없는 종목 + 주가가 끊긴 종목(분할·병합)만 먼저 받고, 전 종목의 지난 10거래일 공식 일봉 확정은 맨 뒤로 옮겼다(거래량·정정 반영을 잃지 않으려고 없애지 않음). 저장된 종가가 없으면 예전과 같이 전 종목 수집. 첫 적용 12/24.
