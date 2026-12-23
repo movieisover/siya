@@ -6,7 +6,7 @@ import sys
 import types
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src', 'data', 'collectors'))
-from regular_close import apply_regular_close, build_close_map  # noqa: E402
+from regular_close import apply_regular_close, build_close_map, build_price_rows  # noqa: E402
 
 
 def _q(ts, **kw):
@@ -69,3 +69,16 @@ def test_technical_uses_latest_rows(monkeypatch):
     D.update_technical()
     assert saved[0]['trade_date'] == '0699'
     assert saved[0]['rsi_14'] == round(D.calculate_rsi([p['close'] for p in prices[-200:]]), 2)
+
+
+def test_build_price_rows():
+    ok = '2026-12-24T06:40:01+00:00'
+    q = [_q(ok, change=-15.0),                                                # 정상
+         {**_q(ok, change=0, open=0, high=0, low=0, volume=0), 'stock_code': '000001'},     # 거래정지: 시고저 없음
+         {**_q('2026-12-24T06:30:10+00:00', change=1), 'stock_code': '000002'},           # 마감 확정 전 값
+         {**_q('2026-12-23T06:40:01+00:00', change=1), 'stock_code': '000003'}]           # 어제 값
+    rows = {r['stock_code']: r for r in build_price_rows(q, '2026-12-24')}
+    assert set(rows) == {'131220', '000001'}
+    assert rows['131220']['close'] == 4085 and rows['131220']['change_pct'] == round(-15 / 4100 * 100, 4)
+    assert rows['000001']['open'] is None and rows['000001']['change_pct'] == 0
+    assert rows['131220']['source'] == 'live_close'

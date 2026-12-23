@@ -234,21 +234,31 @@ def investor_from_rest(rows):
 
 def is_sector_code(code):
     """업종지수만 남긴다 (2026-12-16 실측: 목록에 VKOSPI·테마지수·해외 ETN 기초지수까지 섞여 옴)
-    코스피 0005~0099, 코스닥 1005~1099. 종합(0001/1001)·대형/중형/소형(0002~0004/1002~1004) 제외."""
+    코스피 0005~0099, 코스닥 1005~1039(1042~1045 는 우량·벤처 등 소속부). 종합(0001/1001)·대형/중형/소형(0002~0004/1002~1004) 제외."""
     if not (code.isdigit() and len(code) == 4):
         return False
     n = int(code)
-    return 5 <= n <= 99 or 1005 <= n <= 1099
+    return 5 <= n <= 99 or 1005 <= n <= 1039
+
+
+# 업종별 전체시세(FHPUP02140000) 요청 구분 (2026-12-23 실측)
+#   코스피는 소속 0(전업종) 한 번이면 된다. 코스닥은 0으로 부르면 ETF 기초지수 등 100개만 오고 코스닥 업종은 없다.
+#   3(일반구분)에 17개 업종, 1(기타구분)에 1015 오락·문화가 있다.
+SECTOR_QUERIES = {"코스피": ("0001", "K", ("0",)), "코스닥": ("1001", "Q", ("3", "1"))}
 
 
 def sectors_from_rest(market, rows, top=5):
-    """업종별 전체시세 FHPUP02140000 output2 → 강세·약세 업종"""
-    items = []
+    """업종별 전체시세 FHPUP02140000 output2 → 강세·약세 업종.
+    응답에 다른 시장 업종이 섞여 오므로 코드 앞자리로 그 시장 것만, 코드당 한 번만 쓴다."""
+    items, seen = [], set()
     for r in rows or []:
         code = (r.get("bstp_cls_code") or "").strip()
         rate = num(r.get("bstp_nmix_prdy_ctrt"))
-        if rate is None or not is_sector_code(code):
+        if rate is None or not is_sector_code(code) or code in seen:
             continue
+        if (int(code) >= 1000) != (market == "코스닥"):
+            continue
+        seen.add(code)
         rate = -abs(rate) if str(r.get("prdy_vrss_sign")) in ("4", "5") else rate
         items.append({"market": market, "code": code,
                       "name": (r.get("hts_kor_isnm") or "").strip(), "change_rate": rate})

@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useStockDetail } from '../../hooks/useStockDetail';
 import { askSiyaAi, type AiMessage } from '../../lib/ai';
+import Markdown from '../common/Markdown';
 import type { Financials, StockScore } from '../../types/stock';
 import type { StockDetailData, CompetitorItem, CompetitorsData, DividendItem } from '../../hooks/useStockDetail';
 import Tooltip from '../common/Tooltip';
@@ -1312,7 +1313,7 @@ function AiTab({ stockDetail, stockName }: { stockDetail: StockDetailData; stock
           <div key={i} className={`ai-msg ai-msg-${msg.role}`}>
             <div className="ai-msg-label">{msg.role === 'user' ? '나' : '시야'}</div>
             <div className="ai-msg-content">
-              {msg.content.replace(/\n{3,}/g, '\n\n').split('\n\n').map((para, j) => (
+              {msg.role === 'assistant' ? <Markdown text={msg.content} /> : msg.content.replace(/\n{3,}/g, '\n\n').split('\n\n').map((para, j) => (
                 <p key={j} className="ai-para">
                   {para.split('\n').map((line, k) => (
                     <span key={k}>{k > 0 && <br />}{line}</span>

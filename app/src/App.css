@@ -1429,6 +1429,24 @@
   margin-bottom: 0;
 }
 
+/* 시야 AI 답변 마크다운 (common/Markdown.tsx) */
+.md-h { font-weight: 700; margin: 14px 0 6px; line-height: 1.4; }
+.md-h:first-child { margin-top: 0; }
+.md-h1, .md-h2 { font-size: 15px; }
+.md-h3, .md-h4 { font-size: 14px; }
+.md-hr { border: 0; border-top: 1px solid var(--color-border); margin: 12px 0; }
+.md-list { margin: 0 0 8px; }
+.md-li { display: flex; gap: 6px; margin-bottom: 3px; }
+.md-li > span:last-child { min-width: 0; }
+.md-mark { flex-shrink: 0; color: var(--color-text-secondary); }
+.md-quote { margin: 0 0 8px; padding: 2px 0 2px 10px; border-left: 3px solid var(--color-border); color: var(--color-text-secondary); }
+.md-table-wrap { overflow-x: auto; margin: 0 0 10px; }
+.md-table { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+.md-table th, .md-table td { border: 1px solid var(--color-border); padding: 5px 8px; text-align: left; }
+.md-table th { background: var(--color-bg); font-weight: 600; white-space: nowrap; }
+.ai-msg-content code { background: var(--color-bg); padding: 1px 4px; border-radius: 4px; }
+.ai-msg-content a { color: var(--color-accent, #4a9eff); }
+
 .ai-stop-btn {
   padding: 8px 16px;
   border: 1px solid var(--color-red);

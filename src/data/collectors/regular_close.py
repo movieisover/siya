@@ -45,3 +45,20 @@ def apply_regular_close(row, prev_close, close_map):
         row['change_pct'] = round((row['close'] - prev_close) / prev_close * 100, 4)
     row['source'] = 'live_close'
     return True
+
+
+def build_price_rows(quotes, day):
+    """중계 시세 → day(YYYY-MM-DD)의 price_daily 행. 정규장 마감 후 값만 쓴다.
+    등락률은 KIS 전일대비(기준가 대비) 기준 — 권리락·분할 당일도 일봉과 같은 값이 된다."""
+    rows = []
+    for (code, d), q in build_close_map(quotes).items():
+        if d != day:
+            continue
+        val = lambda k: int(float(q[k])) if q.get(k) and float(q[k]) > 0 else None
+        close = int(float(q['price']))
+        prev = close - float(q['change']) if q.get('change') is not None else 0
+        rows.append({'stock_code': code, 'trade_date': day, 'open': val('open'), 'high': val('high'),
+                     'low': val('low'), 'close': close, 'volume': int(q.get('volume') or 0),
+                     'change_pct': round((close - prev) / prev * 100, 4) if prev > 0 else None,
+                     'source': 'live_close'})
+    return rows

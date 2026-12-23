@@ -142,12 +142,16 @@ export async function askSiyaAi(
 
   // 웹 검색 시 여러 content 블록이 올 수 있음 → 텍스트만 추출
   if (data?.content && Array.isArray(data.content)) {
-    const texts = data.content
-      .filter((c: { type: string }) => c.type === 'text')
-      .map((c: { text: string }) => c.text);
-    if (texts.length > 0) {
-      return texts.join('\n\n');
+    // 출처가 붙은 답변은 한 문장이 여러 블록으로 쪼개져 온다 → 이어진 블록은 그대로 붙이고,
+    // 사이에 웹 검색이 끼었을 때만 문단을 나눈다
+    let text = '';
+    let gap = false;
+    for (const c of data.content as { type: string; text?: string }[]) {
+      if (c.type !== 'text') { gap = text !== ''; continue; }
+      text += (gap ? '\n\n' : '') + (c.text ?? '');
+      gap = false;
     }
+    if (text.trim()) return text.trim();
   }
 
   return '응답을 받지 못했습니다.';

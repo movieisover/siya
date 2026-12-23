@@ -44,6 +44,7 @@ import kis_api                        # noqa: E402  (토큰 공유·REST 호출�
 from utils import get_supabase        # noqa: E402
 import kis_live_parse as P            # noqa: E402
 import minute_bars as MB              # noqa: E402
+from regular_close import build_price_rows   # noqa: E402
 
 # ── KIS REST: 여러 스레드가 동시에 호출해도 '시작 간격'만 지키는 제한기 + 토큰 캐시 ──
 # kis_api.kis_get 은 호출마다 DB에서 토큰을 읽고(왕복 지연) 전역 변수로 간격을 재서 스레드 안전하지 않다.
@@ -118,7 +119,7 @@ BROADCAST_EVERY = 1.0          # 초
 DB_EVERY = 5.0
 WATCHLIST_EVERY = 30.0
 BARS_EVERY = 15.0              # 1분봉 저장 간격 (진행 중인 봉 포함)
-VERSION = "2026-12-22a"
+VERSION = "2026-12-23a"
 
 
 def now_kst():
@@ -249,6 +250,24 @@ class Sink:
         except Exception as e:
             S.errors += 1
             log(f"⚠️ DB 저장 오류: {e.__class__.__name__}: {str(e)[:120]}")
+
+    # ── 당일 종가 (price_daily) ──
+    def save_closes(self, rows):
+        """저장한 행 수. 실패해도 16:00 일일 수집이 빠진 종목을 KIS 일봉으로 채운다"""
+        saved = 0
+        if not self.write:
+            return saved
+        for i in range(0, len(rows), 500):
+            part = rows[i:i + 500]
+            for attempt in (1, 2, 3):
+                try:
+                    self.sb.table("price_daily").upsert(part, on_conflict="stock_code,trade_date").execute()
+                    saved += len(part)
+                    break
+                except Exception as e:
+                    log(f"⚠️ 종가 저장 오류 ({attempt}/3): {e.__class__.__name__}: {str(e)[:120]}")
+                    time.sleep(2)
+        return saved
 
     # ── 1분봉 (live_minutes — 당일치만) ──
     def save_bars(self, rows):
@@ -494,14 +513,16 @@ class RestWorker(threading.Thread):
         # 업종 강약 (60초)
         if self.due("sectors", 60):
             strong, weak = [], []
-            for market, code, cls in (("코스피", "0001", "K"), ("코스닥", "1001", "Q")):
-                d = kis_api.kis_get(f"{Q}/inquire-index-category-price", "FHPUP02140000",
-                                    {"FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": code,
-                                     "FID_COND_SCR_DIV_CODE": "20214", "FID_MRKT_CLS_CODE": cls,
-                                     "FID_BLNG_CLS_CODE": "0"})
-                if d:
-                    s, w = P.sectors_from_rest(market, d.get("output2"), top=10)
-                    strong += s; weak += w
+            for market, (code, cls, kinds) in P.SECTOR_QUERIES.items():
+                rows = []
+                for kind in kinds:
+                    d = kis_api.kis_get(f"{Q}/inquire-index-category-price", "FHPUP02140000",
+                                        {"FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": code,
+                                         "FID_COND_SCR_DIV_CODE": "20214", "FID_MRKT_CLS_CODE": cls,
+                                         "FID_BLNG_CLS_CODE": kind})
+                    rows += (d or {}).get("output2") or []
+                s, w = P.sectors_from_rest(market, rows, top=5)
+                strong += s; weak += w
             strong.sort(key=lambda x: x["change_rate"], reverse=True)
             weak.sort(key=lambda x: x["change_rate"])
             if strong or weak:
@@ -831,7 +852,27 @@ async def main_async(args):
     S.put_market("status", st)
     q2, m2 = S.take("db")
     sink.save(q2, m2)
+    save_day_closes(sink)
     ws_task.cancel()
+
+
+def save_day_closes(sink):
+    """정규장 종가를 price_daily 에 바로 저장 (일일 수집을 기다리지 않게). 오류가 나도 중계 종료에는 영향 없음"""
+    try:
+        if not S.last_tick:      # 휴장일에도 REST 는 전 거래일 값을 준다 → 오늘 체결을 받은 날만 저장
+            log("오늘 체결이 없어 종가를 저장하지 않습니다 (휴장일)")
+            return
+        with S.lock:
+            quotes = dict(S.quotes)
+        # 웹소켓 종목은 마지막 체결이 15:30 직후라 마감 확정 전 값일 수 있다 → 한 번 더 조회
+        for q in rest_multprice(list(S.ws_codes) + list(S.rest_codes)):
+            if q.get("stock_code") and q.get("price"):
+                q["updated_at"] = datetime.now(timezone.utc).isoformat()
+                quotes[q["stock_code"]] = q
+        rows = build_price_rows(quotes.values(), now_kst().strftime("%Y-%m-%d"))
+        log(f"정규장 종가 저장: {sink.save_closes(rows)}/{len(rows)}종목 (시세 보유 {len(quotes)})")
+    except Exception as e:
+        log(f"⚠️ 종가 저장 실패: {e.__class__.__name__}: {str(e)[:150]} — 16:00 일일 수집이 대신 채웁니다")
 
 
 def main():

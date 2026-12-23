@@ -161,15 +161,49 @@ def get_regular_close_map():
         return {}
 
 
-def update_prices():
-    """KIS API inquire-daily-itemchartprice로 종목별 최근 10거래일 일봉 수집"""
+def get_saved_close_codes():
+    """중계가 15:40에 오늘 종가를 이미 저장한 종목. 조회 실패 시 빈 집합 → 전 종목 수집"""
+    codes, offset = set(), 0
+    try:
+        while True:
+            res = execute_with_retry(supabase.table('price_daily').select('stock_code')
+                .eq('trade_date', TODAY_STR).eq('source', 'live_close')
+                .order('stock_code').range(offset, offset + 999))
+            codes |= {r['stock_code'] for r in res.data}
+            if len(res.data) < 1000:
+                return codes
+            offset += 1000
+    except Exception as e:
+        print(f"  ⚠️ 저장된 종가 조회 실패 — 전 종목 수집: {e}")
+        return set()
+
+
+def codes_to_skip():
+    """먼저 할 시세 수집에서 건너뛸 종목 = 종가가 이미 있고, 분할·병합으로 주가가 끊기지도 않은 종목.
+    (끊긴 종목은 최근 20일을 수정주가로 다시 받아야 fix_split_prices 가 옛 주가를 고칠 수 있다)"""
+    saved = get_saved_close_codes()
+    if not saved:
+        return saved
+    try:
+        since = (TODAY - timedelta(days=40)).strftime('%Y-%m-%d')
+        saved -= set(supabase.rpc('find_price_breaks', {'p_since': since}).execute().data or [])
+        return saved
+    except Exception as e:
+        print(f"  ⚠️ 주가 끊김 점검 실패 — 전 종목 수집: {e}")
+        return set()
+
+
+def update_prices(skip=frozenset()):
+    """KIS API inquire-daily-itemchartprice로 종목별 최근 10거래일 일봉 수집 (skip 종목 제외)"""
     print("=" * 60)
     print(f"Step 1: 시세 업데이트 - KIS API ({TODAY_STR})")
     print("=" * 60)
 
     _ensure_kis_token()  # 토큰 없으면 빈 런 성공 방지 위해 여기서 즉시 실패 종료
-    stocks = get_all_stocks()
+    stocks = [s for s in get_all_stocks() if s['stock_code'] not in skip]
     total = len(stocks)
+    if skip:
+        print(f"  중계가 종가를 저장한 {len(skip)}개 종목은 건너뜀 → {total}개만 수집")
 
     start_date = (TODAY - timedelta(days=20)).strftime('%Y%m%d')  # 영업일 10일 확보
     end_date = TODAY.strftime('%Y%m%d')
@@ -785,7 +819,8 @@ if __name__ == '__main__':
     print(f"  실행 시각: {TODAY.strftime('%Y-%m-%d %H:%M:%S')}")
     print(f"{'#' * 60}\n")
 
-    update_prices()
+    skip = codes_to_skip()
+    update_prices(skip)
     try:      # 액면분할·병합이 생긴 종목의 옛 주가를 수정주가로 다시 채운다 (보통 0~3종목)
         fix_split_prices(supabase, kis_get, (TODAY - timedelta(days=40)).strftime('%Y-%m-%d'))
     except Exception as e:
@@ -798,6 +833,8 @@ if __name__ == '__main__':
     # update_fx_step()  — 제거(2026-09-23): ECOS가 GitHub 클라우드(Azure) IP를 차단해 INFO-100 항상 실패.
     #   로컬(한국 IP)에서만 성공 → 환율은 로컬에서 collect_fx.py로 수집(하루 1건·UPSERT).
     update_stock_status_step()
+    if skip:      # 앞에서 건너뛴 종목도 지난 10거래일을 공식 일봉으로 확정 (거래량 등) — 급하지 않아 맨 뒤에
+        update_prices()
 
     elapsed = time.time() - start_time
     print(f"\n{'#' * 60}")

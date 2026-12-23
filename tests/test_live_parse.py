@@ -130,7 +130,7 @@ def test_sector_filter_and_futures_units():
         ("6832", "Nikkei 225 Futures Leveraged Index", "3.05"), ("0503", "VKOSPI", "5.0"), ("2283", "코스피 200 기후변화지수", "1.0"),
         ("0002", "대형주", "0.9"), ("0013", "전기전자", "1.2"), ("1012", "IT부품", "0.7")]]
     strong, _ = P.sectors_from_rest("코스피", rows, top=5)
-    assert [x["name"] for x in strong] == ["전기전자", "IT부품"]
+    assert [x["name"] for x in strong] == ["전기전자"]      # 코스닥(1012)은 코스피 목록에서 뺀다
     f = P.futures_from_rest("A01703", {"futs_prpr": "744.15", "acml_tr_pbmn": "115080588"})
     assert f["trade_value"] == 115080.6          # 천원 → 백만원 (화면 1,151억)
     u = P.futures_from_rest("A75612", {"futs_prpr": "1340.6", "acml_tr_pbmn": "31926683000"}, value_div=1_000_000)
@@ -176,3 +176,14 @@ def test_minute_bars():
     row = {"stck_bsop_date": "20261223", "stck_cntg_hour": "100100", "stck_oprc": "10", "stck_hgpr": "12", "stck_lwpr": "9", "stck_prpr": "11", "cntg_vol": "7"}
     old = dict(row, stck_bsop_date="20261222"); late = dict(row, stck_cntg_hour="160000")
     assert MB.bars_from_rest("A", [row, old, late], "20261223") == [("A", 601, 10, 12, 9, 11, 7)]
+
+
+# ── 2026-12-23: 코스닥 업종에 코스피 업종이 섞여 중복 표시된 문제 ──
+def test_sectors_keep_own_market_once():
+    r = lambda c, n, v: {"bstp_cls_code": c, "hts_kor_isnm": n, "bstp_nmix_prdy_ctrt": v, "prdy_vrss_sign": "2"}
+    rows = [r("0011", "금속", "2.7"), r("1026", "금속", "1.1"), r("1015", "오락·문화", "0.5"),
+            r("1015", "오락·문화", "0.5"), r("6305", "DJCI Silver TR", "9"), r("1042", "우량기업", "3"), r("1003", "중형주", "3")]
+    q, _ = P.sectors_from_rest("코스닥", rows, top=5)
+    assert [(x["code"], x["market"]) for x in q] == [("1026", "코스닥"), ("1015", "코스닥")]
+    k, _ = P.sectors_from_rest("코스피", rows, top=5)
+    assert [x["code"] for x in k] == ["0011"]
