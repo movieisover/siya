@@ -10,6 +10,14 @@
 
 ## 의사결정 기록
 
+### 2026-12-23 Cloudflare 이전 준비 — 임시 주소 시험 통과, 주소 전환은 장 마감 후
+- Cloudflare Pages 프로젝트 `stocksiya`(GitHub siya, main, 루트 `app`, `npm run build`, 출력 `dist`, 환경변수 2개). 임시 주소 `https://stocksiya.pages.dev`. main에 push하면 Vercel과 Cloudflare 둘 다 배포된다.
+- 시험(장중): 로그인·실시간 수신·1분봉·테마·스크리너·관심종목·공시·시야 AI·PWA 파일 정상. 휴대폰은 미확인.
+- 도메인 stocksiya.com을 Cloudflare Free로 등록(대기 상태). 레코드 8개(A·www는 기존 Vercel 값, DNS only / 메일 전달용 MX 5·SPF 1). **네임서버는 아직 Namecheap 그대로.**
+- 전환 순서: ①Namecheap DNSSEC 꺼짐 확인 → 네임서버를 `oswald.ns.cloudflare.com`, `ulla.ns.cloudflare.com`으로 변경(이때도 Vercel로 연결돼 화면은 그대로) ②활성화 후 Pages에 www 연결 ③루트는 www로 넘김(기존 로그인·설치 앱이 www 기준) ④며칠 뒤 Vercel 정리. 되돌리기: 레코드를 Vercel 값으로 복원.
+- 주의: Free 요금제는 소개 문구가 "개인·취미, 업무상 중요하지 않은 사이트"용(약관상 상업 이용 금지 조항은 못 찾음). 무료 서비스 사이트에서 카드정보 직접 수집 금지. Namecheap 메일 전달은 네임서버를 옮기면 멈출 수 있음 → @stocksiya.com 메일 사용 여부 확인 필요.
+
+
 ### 2026-12-23: 첫 화면을 실시간 탭으로
 - 동철님 요청. 실시간 허용 회원만 해당하고 그 외 회원은 전처럼 테마 분석이 먼저 열린다(PC·모바일). 허용 여부를 확인하는 동안은 로딩 화면(최대 4초) — 테마 화면이 비쳤다 바뀌는 것을 막는다.
 
