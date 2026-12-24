@@ -10,6 +10,12 @@
 
 ## 의사결정 기록
 
+### 2026-12-24 종가 바로 저장·코스닥 업종 첫 적용 확인
+- 15:40:01~09 에 2,704종목 저장(실시간 등록 51종목 모두 포함, 저장값 일치). 16:00 일일 수집 뒤 점수 자료(`stock_metrics_mv`)가 16:02:25 에 갱신, 16:20 에 RSI/MACD 완료·수급 진행 중.
+- 업종 강약에 코스닥 업종·대표 종목이 중복 없이 나옴. 중계 오류 0, 1,609바퀴.
+- PC 도 Cloudflare 로 연결됨(09:12, 로그인 유지). 휴장일(12/25)에 종가가 저장되지 않는지 확인 예정.
+
+
 ### 2026-12-23 stocksiya.com 을 Vercel → Cloudflare Pages 로 전환 완료 (17:03)
 - 네임서버: Namecheap(소유·갱신은 그대로) → `oswald.ns.cloudflare.com`, `ulla.ns.cloudflare.com` (16:46 변경, 약 10분 만에 활성화). DNSSEC 꺼짐 확인.
 - `www.stocksiya.com` = Pages 프로젝트 `stocksiya`(CNAME stocksiya.pages.dev, 프록시). 루트는 Redirect Rule `root to www`(301, 쿼리 유지)로 www 로 넘긴다 — 루트 A 레코드(216.198.79.1)는 규칙을 작동시키기 위한 자리라 프록시 상태로 둔다.
