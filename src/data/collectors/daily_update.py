@@ -178,23 +178,23 @@ def get_saved_close_codes():
         return set()
 
 
-def codes_to_skip():
+def codes_to_skip(saved):
     """먼저 할 시세 수집에서 건너뛸 종목 = 종가가 이미 있고, 분할·병합으로 주가가 끊기지도 않은 종목.
     (끊긴 종목은 최근 20일을 수정주가로 다시 받아야 fix_split_prices 가 옛 주가를 고칠 수 있다)"""
-    saved = get_saved_close_codes()
     if not saved:
-        return saved
+        return set()
     try:
         since = (TODAY - timedelta(days=40)).strftime('%Y-%m-%d')
-        saved -= set(supabase.rpc('find_price_breaks', {'p_since': since}).execute().data or [])
-        return saved
+        return saved - set(supabase.rpc('find_price_breaks', {'p_since': since}).execute().data or [])
     except Exception as e:
         print(f"  ⚠️ 주가 끊김 점검 실패 — 전 종목 수집: {e}")
         return set()
 
 
-def update_prices(skip=frozenset()):
-    """KIS API inquire-daily-itemchartprice로 종목별 최근 10거래일 일봉 수집 (skip 종목 제외)"""
+def update_prices(skip=frozenset(), saved=frozenset()):
+    """KIS API inquire-daily-itemchartprice로 종목별 최근 10거래일 일봉 수집 (skip 종목 제외).
+    saved = 중계가 오늘 정규장 종가를 저장한 종목 → 오늘 행은 건드리지 않는다.
+    (웹소켓 종목은 live_quotes 시각이 15:31 전이라 정규장 종가로 교체되지 않아 시간외 가격이 들어간다 — 2026-12-24 39종목)"""
     print("=" * 60)
     print(f"Step 1: 시세 업데이트 - KIS API ({TODAY_STR})")
     print("=" * 60)
@@ -260,6 +260,8 @@ def update_prices(skip=frozenset()):
                 change_pct = round(prdy_vrss / prev_close * 100, 4) if prev_close > 0 else None
 
                 trade_date = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:8]}"
+                if trade_date == TODAY_STR and code in saved:
+                    continue
                 row = {
                     'stock_code': code,
                     'trade_date': trade_date,
@@ -819,8 +821,9 @@ if __name__ == '__main__':
     print(f"  실행 시각: {TODAY.strftime('%Y-%m-%d %H:%M:%S')}")
     print(f"{'#' * 60}\n")
 
-    skip = codes_to_skip()
-    update_prices(skip)
+    saved = get_saved_close_codes()
+    skip = codes_to_skip(saved)
+    update_prices(skip, saved)
     try:      # 액면분할·병합이 생긴 종목의 옛 주가를 수정주가로 다시 채운다 (보통 0~3종목)
         fix_split_prices(supabase, kis_get, (TODAY - timedelta(days=40)).strftime('%Y-%m-%d'))
     except Exception as e:
@@ -834,7 +837,7 @@ if __name__ == '__main__':
     #   로컬(한국 IP)에서만 성공 → 환율은 로컬에서 collect_fx.py로 수집(하루 1건·UPSERT).
     update_stock_status_step()
     if skip:      # 앞에서 건너뛴 종목도 지난 10거래일을 공식 일봉으로 확정 (거래량 등) — 급하지 않아 맨 뒤에
-        update_prices()
+        update_prices(saved=saved)
 
     elapsed = time.time() - start_time
     print(f"\n{'#' * 60}")

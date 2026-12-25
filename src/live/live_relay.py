@@ -119,7 +119,7 @@ BROADCAST_EVERY = 1.0          # 초
 DB_EVERY = 5.0
 WATCHLIST_EVERY = 30.0
 BARS_EVERY = 15.0              # 1분봉 저장 간격 (진행 중인 봉 포함)
-VERSION = "2026-12-23a"
+VERSION = "2026-12-25a"
 
 
 def now_kst():
@@ -875,6 +875,22 @@ def save_day_closes(sink):
         log(f"⚠️ 종가 저장 실패: {e.__class__.__name__}: {str(e)[:150]} — 16:00 일일 수집이 대신 채웁니다")
 
 
+def is_holiday():
+    """오늘이 휴장일인지 KIS 에 묻는다 (하루 1회 권장이라 시작할 때만). 조회 실패·애매하면 평소대로 실행.
+    휴장일에도 REST 는 전 거래일 시간외 값을 줘서, 그냥 돌리면 '오늘 시세'처럼 보인다 (2026-12-25)"""
+    day = now_kst().strftime("%Y%m%d")
+    try:
+        d = kis_api.kis_get("/uapi/domestic-stock/v1/quotations/chk-holiday", "CTCA0903R",
+                            {"BASS_DT": day, "CTX_AREA_NK": "", "CTX_AREA_FK": ""})
+        rows = (d or {}).get("output")
+        if not rows:
+            log("⚠️ 휴장일 조회 응답 없음 — 평소대로 실행")
+        return P.is_closed_day(rows, day)
+    except Exception as e:
+        log(f"⚠️ 휴장일 조회 실패 — 평소대로 실행: {e.__class__.__name__}")
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser(description="시야 실시간 대시보드 중계")
     ap.add_argument("--force", action="store_true", help="장외 시간에도 실행")
@@ -898,6 +914,9 @@ def main():
                 return
             log(f"장 시작 대기 중… ({OPEN_AT[0]:02d}:{OPEN_AT[1]:02d} 시작)")
             time.sleep(30)
+        if is_holiday():
+            log("오늘은 휴장일입니다. 종료합니다. (마지막 거래일 값이 화면에 남습니다)")
+            return
 
     install_rest_limiter(REST_INTERVAL)       # 스레드 공용 시작 간격 + 토큰 캐시
     log(f"시야 실시간 중계 시작 (v{VERSION}) — REST {1 / REST_INTERVAL:.1f}건/초, 전 종목 순회 {'동시 ' + str(SWEEP_WORKERS) if SWEEP else '꺼짐'}")

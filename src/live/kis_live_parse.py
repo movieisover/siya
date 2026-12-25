@@ -247,6 +247,11 @@ def is_sector_code(code):
 SECTOR_QUERIES = {"코스피": ("0001", "K", ("0",)), "코스닥": ("1001", "Q", ("3", "1"))}
 
 
+def is_closed_day(rows, day):
+    """국내휴장일조회 CTCA0903R output → day(YYYYMMDD)가 휴장일이면 True. 그 날짜가 없으면 False(= 평소대로 실행)"""
+    return any(r.get("bass_dt") == day and r.get("opnd_yn") == "N" for r in rows or [])
+
+
 def sectors_from_rest(market, rows, top=5):
     """업종별 전체시세 FHPUP02140000 output2 → 강세·약세 업종.
     응답에 다른 시장 업종이 섞여 오므로 코드 앞자리로 그 시장 것만, 코드당 한 번만 쓴다."""

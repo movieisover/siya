@@ -187,3 +187,10 @@ def test_sectors_keep_own_market_once():
     assert [(x["code"], x["market"]) for x in q] == [("1026", "코스닥"), ("1015", "코스닥")]
     k, _ = P.sectors_from_rest("코스피", rows, top=5)
     assert [x["code"] for x in k] == ["0011"]
+
+
+def test_is_closed_day():
+    rows = [{"bass_dt": "20261225", "opnd_yn": "N"}, {"bass_dt": "20261228", "opnd_yn": "Y"}]
+    assert P.is_closed_day(rows, "20261225")
+    assert not P.is_closed_day(rows, "20261228")
+    assert not P.is_closed_day(rows, "20261229") and not P.is_closed_day(None, "20261225")
