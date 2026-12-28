@@ -247,6 +247,12 @@ def is_sector_code(code):
 SECTOR_QUERIES = {"코스피": ("0001", "K", ("0",)), "코스닥": ("1001", "Q", ("3", "1"))}
 
 
+def is_silent(hhmm, silent_sec, stock_count, limit=60):
+    """웹소켓이 연결된 채 데이터만 끊겼는지. 접속매매 시간(09:02~15:19)에만 판단한다
+    (장 시작 전·15:20 이후 동시호가에는 체결이 없는 것이 정상). hhmm = 시*100+분"""
+    return 902 <= hhmm < 1519 and stock_count >= 5 and silent_sec > limit
+
+
 def is_closed_day(rows, day):
     """국내휴장일조회 CTCA0903R output → day(YYYYMMDD)가 휴장일이면 True. 그 날짜가 없으면 False(= 평소대로 실행)"""
     return any(r.get("bass_dt") == day and r.get("opnd_yn") == "N" for r in rows or [])

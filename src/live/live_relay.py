@@ -119,7 +119,7 @@ BROADCAST_EVERY = 1.0          # 초
 DB_EVERY = 5.0
 WATCHLIST_EVERY = 30.0
 BARS_EVERY = 15.0              # 1분봉 저장 간격 (진행 중인 봉 포함)
-VERSION = "2026-12-25a"
+VERSION = "2026-12-28a"
 
 
 def now_kst():
@@ -702,16 +702,27 @@ class WsClient:
         while not stop.is_set():
             try:
                 self.key = get_approval_key()
-                async with websockets.connect(WS_URL, ping_interval=None, open_timeout=10) as ws:
+                async with websockets.connect(WS_URL, ping_interval=None, open_timeout=10, close_timeout=5) as ws:
                     self.ws, self.subscribed = ws, set()
                     S.ws_connected = True
                     log(f"✅ KIS 웹소켓 연결 — 종목 {len(S.ws_codes)}개 + 프로그램매매 {len(PROGRAM_INDEXES)}건 구독")
                     await self.sync()
                     backoff = 2
-                    async for raw in ws:
-                        if stop.is_set():
-                            break
+                    last_data = time.monotonic()
+                    while not stop.is_set():
+                        try:
+                            raw = await asyncio.wait_for(ws.recv(), timeout=10)
+                        except asyncio.TimeoutError:
+                            raw = None
+                        n = now_kst()
+                        # 연결은 살아 있는데 체결만 안 오는 경우(2026-12-28 08:50~) → 끊고 다시 접속
+                        silent = time.monotonic() - last_data
+                        if not (raw and raw[0] in ("0", "1")) and P.is_silent(n.hour * 100 + n.minute, silent, len(S.ws_codes)):
+                            raise ConnectionError(f"{silent:.0f}초 동안 체결 수신 없음")
+                        if raw is None:
+                            continue
                         if raw and raw[0] in ("0", "1"):
+                            last_data = time.monotonic()
                             self.on_data(raw)
                         else:
                             await self.on_control(raw)

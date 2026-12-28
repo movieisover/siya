@@ -194,3 +194,11 @@ def test_is_closed_day():
     assert P.is_closed_day(rows, "20261225")
     assert not P.is_closed_day(rows, "20261228")
     assert not P.is_closed_day(rows, "20261229") and not P.is_closed_day(None, "20261225")
+
+
+def test_is_silent():
+    assert P.is_silent(906, 61, 39)
+    assert not P.is_silent(906, 30, 39)          # 아직 짧다
+    assert not P.is_silent(900, 900, 39)         # 개장 직후는 기다린다
+    assert not P.is_silent(1525, 300, 39)        # 마감 동시호가는 체결이 없다
+    assert not P.is_silent(1000, 300, 2)         # 등록 종목이 적으면 판단하지 않는다
