@@ -814,12 +814,30 @@ def refresh_stock_metrics():
 # 메인 실행
 # ══════════════════════════════════════════════
 
+def is_closed_today():
+    """오늘이 휴장일인지 KIS 에 묻는다. 조회 실패·애매하면 False(평소대로 수집).
+    휴장일에 받은 '전 거래일' 일봉은 아직 시간외 가격이라(공식 종가는 다음 거래일에 확정),
+    그대로 저장하면 맞던 종가를 망친다 — 2026-12-25 실행이 12/24 종가 약 2,000종목을 바꿨다."""
+    day = TODAY.strftime('%Y%m%d')
+    try:
+        d = kis_get('/uapi/domestic-stock/v1/quotations/chk-holiday', 'CTCA0903R',
+                    {'BASS_DT': day, 'CTX_AREA_NK': '', 'CTX_AREA_FK': ''})
+        return any(r.get('bass_dt') == day and r.get('opnd_yn') == 'N' for r in (d or {}).get('output') or [])
+    except Exception as e:
+        print(f"  ⚠️ 휴장일 조회 실패 — 평소대로 수집: {e}")
+        return False
+
+
 if __name__ == '__main__':
     start_time = time.time()
     print(f"\n{'#' * 60}")
     print(f"  시야 일일 데이터 업데이트")
     print(f"  실행 시각: {TODAY.strftime('%Y-%m-%d %H:%M:%S')}")
     print(f"{'#' * 60}\n")
+
+    if '--force' not in sys.argv and is_closed_today():
+        print("오늘은 휴장일입니다. 수집하지 않고 종료합니다. (강제 실행: --force)")
+        sys.exit(0)
 
     saved = get_saved_close_codes()
     skip = codes_to_skip(saved)
