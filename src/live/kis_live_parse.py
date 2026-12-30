@@ -247,10 +247,18 @@ def is_sector_code(code):
 SECTOR_QUERIES = {"코스피": ("0001", "K", ("0",)), "코스닥": ("1001", "Q", ("3", "1"))}
 
 
-def is_silent(hhmm, silent_sec, stock_count, limit=60):
-    """웹소켓이 연결된 채 데이터만 끊겼는지. 접속매매 시간(09:02~15:19)에만 판단한다
-    (장 시작 전·15:20 이후 동시호가에는 체결이 없는 것이 정상). hhmm = 시*100+분"""
-    return 902 <= hhmm < 1519 and stock_count >= 5 and silent_sec > limit
+def open_minute(day):
+    """정규장 개장 시각(자정부터의 분). 평소 09:00, 새해 첫 거래일(1/1 다음 첫 평일)은 개장식으로 10:00"""
+    if day.month == 1 and 2 <= day.day <= 4 and day.weekday() < 5:
+        if all(day.replace(day=d).weekday() >= 5 for d in range(2, day.day)):
+            return 10 * 60
+    return 9 * 60
+
+
+def is_silent(minute, silent_sec, stock_count, open_min=540, limit=60):
+    """웹소켓이 연결된 채 데이터만 끊겼는지. 접속매매 시간(개장 2분 뒤~15:19)에만 판단한다
+    (장 시작 전·15:20 이후 동시호가에는 체결이 없는 것이 정상). minute = 자정부터의 분"""
+    return open_min + 2 <= minute < 15 * 60 + 19 and stock_count >= 5 and silent_sec > limit
 
 
 def is_closed_day(rows, day):

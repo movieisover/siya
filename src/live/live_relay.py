@@ -119,7 +119,7 @@ BROADCAST_EVERY = 1.0          # 초
 DB_EVERY = 5.0
 WATCHLIST_EVERY = 30.0
 BARS_EVERY = 15.0              # 1분봉 저장 간격 (진행 중인 봉 포함)
-VERSION = "2026-12-28a"
+VERSION = "2026-12-30a"
 
 
 def now_kst():
@@ -717,7 +717,7 @@ class WsClient:
                         n = now_kst()
                         # 연결은 살아 있는데 체결만 안 오는 경우(2026-12-28 08:50~) → 끊고 다시 접속
                         silent = time.monotonic() - last_data
-                        if not (raw and raw[0] in ("0", "1")) and P.is_silent(n.hour * 100 + n.minute, silent, len(S.ws_codes)):
+                        if not (raw and raw[0] in ("0", "1")) and P.is_silent(n.hour * 60 + n.minute, silent, len(S.ws_codes), MB.OPEN_MIN):
                             raise ConnectionError(f"{silent:.0f}초 동안 체결 수신 없음")
                         if raw is None:
                             continue
@@ -928,6 +928,10 @@ def main():
         if is_holiday():
             log("오늘은 휴장일입니다. 종료합니다. (마지막 거래일 값이 화면에 남습니다)")
             return
+
+    MB.OPEN_MIN = P.open_minute(now_kst())      # 1분봉·침묵 감지 모두 이 시각부터
+    if MB.OPEN_MIN != 9 * 60:
+        log(f"오늘은 {MB.OPEN_MIN // 60}시 개장입니다 (새해 첫 거래일)")
 
     install_rest_limiter(REST_INTERVAL)       # 스레드 공용 시작 간격 + 토큰 캐시
     log(f"시야 실시간 중계 시작 (v{VERSION}) — REST {1 / REST_INTERVAL:.1f}건/초, 전 종목 순회 {'동시 ' + str(SWEEP_WORKERS) if SWEEP else '꺼짐'}")

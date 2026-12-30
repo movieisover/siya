@@ -197,8 +197,20 @@ def test_is_closed_day():
 
 
 def test_is_silent():
-    assert P.is_silent(906, 61, 39)
-    assert not P.is_silent(906, 30, 39)          # 아직 짧다
-    assert not P.is_silent(900, 900, 39)         # 개장 직후는 기다린다
-    assert not P.is_silent(1525, 300, 39)        # 마감 동시호가는 체결이 없다
-    assert not P.is_silent(1000, 300, 2)         # 등록 종목이 적으면 판단하지 않는다
+    m = lambda h, mi: h * 60 + mi
+    assert P.is_silent(m(9, 6), 61, 39)
+    assert not P.is_silent(m(9, 6), 30, 39)          # 아직 짧다
+    assert not P.is_silent(m(9, 0), 900, 39)         # 개장 직후는 기다린다
+    assert not P.is_silent(m(15, 25), 300, 39)       # 마감 동시호가는 체결이 없다
+    assert not P.is_silent(m(10, 0), 300, 2)         # 등록 종목이 적으면 판단하지 않는다
+    assert not P.is_silent(m(9, 30), 3000, 39, open_min=600)     # 10시 개장일
+    assert P.is_silent(m(10, 3), 61, 39, open_min=600)
+
+
+def test_open_minute():
+    from datetime import datetime as D
+    assert P.open_minute(D(2027, 1, 4)) == 600      # 1/2·1/3 이 주말
+    assert P.open_minute(D(2027, 1, 5)) == 540
+    assert P.open_minute(D(2026, 1, 2)) == 600      # 금요일
+    assert P.open_minute(D(2025, 1, 3)) == 540      # 1/2(목)이 첫 거래일
+    assert P.open_minute(D(2026, 12, 30)) == 540
